@@ -58,7 +58,12 @@ Tanpa variabel lingkungan Supabase, dasbor menampilkan pemberitahuan konfigurasi
      -Uri "https://api.telegram.org/bot$botToken/setWebhook" `
      -Body @{ url = "$appUrl/api/telegram/webhook"; secret_token = $secret }
    if (-not $result.ok) { throw 'Telegram menolak pengaturan webhook.' }
-   Write-Output "Webhook aktif: $($result.result.url)"
+   $info = Invoke-RestMethod -Method Get `
+     -Uri "https://api.telegram.org/bot$botToken/getWebhookInfo"
+   if (-not $info.ok -or $info.result.url -ne "$appUrl/api/telegram/webhook") {
+     throw 'Webhook belum aktif pada URL aplikasi yang diharapkan.'
+   }
+   Write-Output "Webhook aktif: $($info.result.url)"
    ```
 
    Jika mengganti domain atau rahasia, perbarui variabel Vercel, deploy ulang, lalu jalankan perintah webhook tersebut kembali.
