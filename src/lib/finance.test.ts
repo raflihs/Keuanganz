@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { calculateAccountBalance, calculateSavingRate, getPeriodRange, getSixMonthStart } from "@/lib/finance";
+import { parseNaturalTransaction } from "@/lib/telegram";
+
+describe("financial calculations", () => {
+  it("uses the Asia/Jakarta calendar day for period boundaries", () => {
+    const range = getPeriodRange("today", new Date("2026-12-11T20:00:00.000Z"));
+    expect(range.start).toBe("2026-12-11T17:00:00.000Z");
+    expect(range.end).toBe("2026-12-12T16:59:59.999Z");
+  });
+
+  it("uses Monday through today for the current Jakarta week", () => {
+    const range = getPeriodRange("week", new Date("2026-12-11T20:00:00.000Z"));
+    expect(range.start).toBe("2026-12-06T17:00:00.000Z");
+    expect(range.end).toBe("2026-12-12T16:59:59.999Z");
+  });
+
+  it("calculates saving rate and reports N/A for zero income", () => {
+    expect(calculateSavingRate(2_000_000, 500_000)).toBe(75);
+    expect(calculateSavingRate(0, 0)).toBeNull();
+  });
+
+  it("moves money between accounts without changing total balance", () => {
+    const transfer = [{ type: "transfer" as const, amount: "75000", account_id: "cash", transfer_account_id: "bank" }];
+    const cashBalance = calculateAccountBalance(100000, "cash", transfer);
+    const bankBalance = calculateAccountBalance(200000, "bank", transfer);
+    expect(cashBalance).toBe(25000);
+    expect(bankBalance).toBe(275000);
+    expect(cashBalance + bankBalance).toBe(300000);
+  });
+
+  it("starts the cash-flow chart with the first day of the sixth Jakarta month", () => {
+    expect(getSixMonthStart(new Date("2026-12-11T20:00:00.000Z"))).toBe("2026-06-30T17:00:00.000Z");
+  });
+});
+
+describe("Telegram transaction parser", () => {
+  const accounts = [{ id: "cash-id", name: "Cash" }];
+  const categories = [{ id: "food-id", name: "Makanan", type: "expense" }];
+
+  it("understands natural Indonesian spending descriptions", () => {
+    const result = parseNaturalTransaction("Pengeluaran 15.000 makan siang Cash", accounts, categories);
+    expect("data" in result).toBe(true);
+    if ("data" in result && result.data) {
+      expect(result.data.amount).toBe(15000);
+      expect(result.data.type).toBe("expense");
+      expect(result.data.account_id).toBe("cash-id");
+      expect(result.data.category_id).toBe("food-id");
+    }
+  });
+
+  it("asks for clarification when transaction type is ambiguous", () => {
+    const result = parseNaturalTransaction("25000 Cash", accounts, categories);
+    expect("error" in result).toBe(true);
+  });
+});

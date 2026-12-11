@@ -1,0 +1,69 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { transactionSchema } from "@/lib/schemas";
+import { saveTransactionTags } from "@/lib/transaction-tags";
+import { sendTransactionNotifications } from "@/lib/transaction-notifications";
+
+export async function GET(request: Request) {
+  const supabase = await createClient();
+  if (!supabase) return NextResponse.json({ error: "Basis data belum dikonfigurasi." }, { status: 503 });
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Sesi tidak valid. Silakan masuk kembali." }, { status: 401 });
+  const url = new URL(request.url);
+  const page = Math.max(1, Math.min(10000, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1));
+  const pageSize = 20;
+  const type = url.searchParams.get("type");
+  const search = (url.searchParams.get("search") ?? "").trim().replace(/[%_]/g, "");
+  const ascending = url.searchParams.get("sort") === "oldest";
+  const accountId = url.searchParams.get("account");
+  const categoryId = url.searchParams.get("category");
+  const dateFrom = url.searchParams.get("from");
+  const dateTo = url.searchParams.get("to");
+  const isValidDate = (value: string | null) => {
+    if (!value) return true;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  if (!isValidDate(dateFrom) || !isValidDate(dateTo) || (dateFrom && dateTo && dateFrom > dateTo)) {
+    return NextResponse.json({ error: "Pilih rentang tanggal transaksi yang valid." }, { status: 400 });
+  }
+  let transactionQuery = supabase.from("transactions").select("id,type,amount,description,occurred_at,status,account_id,category_id,transfer_account_id,payment_method,notes,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name),tags:transaction_tags(tag:tags(name))", { count: "exact" }).eq("status", "active").order("occurred_at", { ascending });
+  if (type === "income" || type === "expense" || type === "transfer") transactionQuery = transactionQuery.eq("type", type);
+  if (search) transactionQuery = transactionQuery.ilike("description", `%${search}%`);
+  if (accountId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) transactionQuery = transactionQuery.eq("account_id", accountId);
+  if (categoryId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(categoryId)) transactionQuery = transactionQuery.eq("category_id", categoryId);
+  if (dateFrom) transactionQuery = transactionQuery.gte("occurred_at", `${dateFrom}T00:00:00+07:00`);
+  if (dateTo) transactionQuery = transactionQuery.lte("occurred_at", `${dateTo}T23:59:59.999+07:00`);
+  const [{ data: transactions, error, count }, { data: accounts }, { data: categories }] = await Promise.all([
+    transactionQuery.range((page - 1) * pageSize, page * pageSize - 1),
+    supabase.from("accounts").select("id,name").eq("is_active", true).order("name"),
+    supabase.from("categories").select("id,name,type").eq("is_active", true).order("name"),
+  ]);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ transactions, accounts, categories, count: count ?? 0, page, pageSize });
+}
+
+export async function POST(request: Request) {
+  const supabase = await createClient();
+  if (!supabase) return NextResponse.json({ error: "Basis data belum dikonfigurasi." }, { status: 503 });
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Sesi tidak valid. Silakan masuk kembali." }, { status: 401 });
+  const parsed = transactionSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Data transaksi tidak valid.", details: parsed.error.flatten() }, { status: 400 });
+  if (parsed.data.type === "transfer" && (!parsed.data.transfer_account_id || parsed.data.transfer_account_id === parsed.data.account_id)) {
+    return NextResponse.json({ error: "Pilih dua rekening yang berbeda untuk transfer." }, { status: 400 });
+  }
+  const { tags, ...transaction } = parsed.data;
+  const { data, error } = await supabase.from("transactions").insert({
+    user_id: user.id,
+    ...transaction,
+    category_id: transaction.type === "transfer" ? null : transaction.category_id,
+  }).select("id").single();
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  let tagWarning: string | null = null;
+  if (tags?.length) tagWarning = await saveTransactionTags(supabase, user.id, data.id, tags);
+  if (tagWarning) console.error("Transaksi tersimpan, tetapi tag tidak dapat ditautkan:", tagWarning);
+  await sendTransactionNotifications(supabase, user.id, parsed.data);
+  return NextResponse.json({ id: data.id, ...(tagWarning ? { warning: "Transaction saved, but tags could not be attached." } : {}) }, { status: 201 });
+}

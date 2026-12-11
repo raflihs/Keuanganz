@@ -1,0 +1,171 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useSearchParams } from "next/navigation";
+import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { transactionSchema, type TransactionInput } from "@/lib/schemas";
+import { formatIDR } from "@/lib/finance";
+
+type Account = { id: string; name: string };
+type Category = { id: string; name: string; type: string };
+type Transaction = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; occurred_at: string; account_id: string; category_id: string | null; transfer_account_id: string | null; payment_method: string | null; notes: string | null; category: { name: string } | null; account: { name: string } | null; tags?: { tag: { name: string } | null }[] };
+type Payload = { transactions: Transaction[]; accounts: Account[]; categories: Category[]; count: number; pageSize: number };
+
+const fieldClass = "mt-1.5 w-full rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-200 outline-none focus:border-emerald-400/50";
+const transactionTypes = { income: "Pemasukan", expense: "Pengeluaran", transfer: "Transfer" } as const;
+function jakartaDateTimeValue(value: string) {
+  const date = new Date(value);
+  const parts = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
+export function TransactionManager() {
+  const searchParams = useSearchParams();
+  const [payload, setPayload] = useState<Payload>({ transactions: [], accounts: [], categories: [], count: 0, pageSize: 20 });
+  const [open, setOpen] = useState(searchParams.get("new") === "1");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [sort, setSort] = useState("newest");
+  const [page, setPage] = useState(1);
+  const [accountFilter, setAccountFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tagsInput, setTagsInput] = useState("");
+  const form = useForm<import("zod").input<typeof transactionSchema>, unknown, TransactionInput>({
+    resolver: zodResolver(transactionSchema),
+    defaultValues: { type: "expense", amount: 0, account_id: "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" },
+  });
+  const currentType = useWatch({ control: form.control, name: "type" });
+  const selectedAccountId = useWatch({ control: form.control, name: "account_id" });
+  const occurredAt = useWatch({ control: form.control, name: "occurred_at" });
+
+  const refresh = useCallback(async () => {
+    const params = new URLSearchParams({ page: String(page), sort });
+    if (query.trim()) params.set("search", query.trim());
+    if (typeFilter !== "all") params.set("type", typeFilter);
+    if (accountFilter) params.set("account", accountFilter);
+    if (categoryFilter) params.set("category", categoryFilter);
+    if (dateFrom) params.set("from", dateFrom);
+    if (dateTo) params.set("to", dateTo);
+    const response = await fetch(`/api/transactions?${params}`);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Transaksi tidak dapat dimuat.");
+    setPayload(result);
+    if (!form.getValues("account_id") && result.accounts.length) form.setValue("account_id", result.accounts[0].id);
+  }, [form, page, query, sort, typeFilter, accountFilter, categoryFilter, dateFrom, dateTo]);
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams({ page: String(page), sort });
+    if (query.trim()) params.set("search", query.trim());
+    if (typeFilter !== "all") params.set("type", typeFilter);
+    if (accountFilter) params.set("account", accountFilter);
+    if (categoryFilter) params.set("category", categoryFilter);
+    if (dateFrom) params.set("from", dateFrom);
+    if (dateTo) params.set("to", dateTo);
+    fetch(`/api/transactions?${params}`).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Transaksi tidak dapat dimuat.");
+      if (active) {
+        setPayload(result);
+        if (!form.getValues("account_id") && result.accounts.length) form.setValue("account_id", result.accounts[0].id);
+      }
+    }).catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Transaksi tidak dapat dimuat."); });
+    return () => { active = false; };
+  }, [form, page, query, sort, typeFilter, accountFilter, categoryFilter, dateFrom, dateTo]);
+  useEffect(() => {
+    const listener = () => { refresh().catch((reason) => setError(reason.message)); };
+    window.addEventListener("finora:transactions-changed", listener);
+    return () => window.removeEventListener("finora:transactions-changed", listener);
+  }, [refresh]);
+
+  async function save(values: TransactionInput) {
+    setError(""); setBusy(true);
+    try {
+      const tags = tagsInput.split(",").map((tag) => tag.trim()).filter(Boolean);
+      const response = await fetch(editingId ? `/api/transactions/${editingId}` : "/api/transactions", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, ...(tags.length ? { tags } : {}) }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Transaksi tidak dapat disimpan.");
+      if (result.warning) setError(result.warning);
+      setTagsInput("");
+      form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" });
+      setOpen(false); setEditingId(null); await refresh();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Transaksi tidak dapat disimpan."); }
+    finally { setBusy(false); }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm("Hapus transaksi ini dari laporan?")) return;
+    const response = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
+    const result = await response.json();
+    if (!response.ok) { setError(result.error ?? "Transaksi tidak dapat dihapus."); return; }
+    await refresh();
+  }
+
+  function edit(item: Transaction) {
+    setTagsInput(item.tags?.map(({ tag }) => tag?.name).filter(Boolean).join(", ") ?? "");
+    form.reset({
+      type: item.type, amount: Number(item.amount), account_id: item.account_id,
+      category_id: item.category_id, transfer_account_id: item.transfer_account_id,
+      occurred_at: new Date(item.occurred_at).toISOString(),
+      description: item.description, payment_method: item.payment_method ?? "", notes: item.notes ?? "",
+    });
+    setEditingId(item.id);
+    setOpen(true);
+  }
+
+  const totalPages = Math.max(1, Math.ceil(payload.count / payload.pageSize));
+  const categories = payload.categories.filter((category) => category.type === currentType);
+
+  return <div className="space-y-5">
+    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <div><p className="mb-1 text-sm text-slate-500">Ringkasan / Transaksi</p><h1 className="text-2xl font-semibold">Transaksi</h1><p className="mt-1 text-sm text-slate-400">Catat dan tinjau aktivitas keuangan Anda.</p></div>
+      <button onClick={() => { setEditingId(null); setTagsInput(""); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>
+    </div>
+    {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-sm text-rose-300">{error}</p>}
+    <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:flex-wrap">
+      <label className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16}/><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Cari keterangan…" className="w-full rounded-lg border border-white/10 bg-[#0a0f14] py-2.5 pl-9 pr-3 text-sm outline-none focus:border-emerald-400/40"/></label>
+      <select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }} className="rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-300"><option value="all">Semua jenis</option><option value="income">Pemasukan</option><option value="expense">Pengeluaran</option><option value="transfer">Transfer</option></select>
+      <select value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} aria-label="Urutkan transaksi" className="rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-300"><option value="newest">Terbaru dahulu</option><option value="oldest">Terlama dahulu</option></select>
+      <select value={accountFilter} onChange={(event) => { setAccountFilter(event.target.value); setPage(1); }} aria-label="Filter berdasarkan rekening" className="rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-300"><option value="">Semua rekening</option>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select>
+      <select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }} aria-label="Filter berdasarkan kategori" className="rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-300"><option value="">Semua kategori</option>{payload.categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
+      <input type="date" aria-label="Tanggal mulai" value={dateFrom} onChange={(event) => { setDateFrom(event.target.value); setPage(1); }} className="rounded-lg border border-white/10 bg-[#0a0f14] px-2 py-2 text-xs text-slate-300"/>
+      <input type="date" aria-label="Tanggal akhir" value={dateTo} onChange={(event) => { setDateTo(event.target.value); setPage(1); }} className="rounded-lg border border-white/10 bg-[#0a0f14] px-2 py-2 text-xs text-slate-300"/>
+    </div>
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+      <div className="hidden grid-cols-[1.4fr_1fr_1fr_1fr_48px] gap-4 border-b border-[var(--border)] px-5 py-3 text-xs font-medium uppercase tracking-wide text-slate-500 md:grid"><span>Keterangan</span><span>Kategori</span><span>Rekening</span><span>Tanggal</span><span/></div>
+      {payload.transactions.length ? payload.transactions.map((item) => <div key={item.id} className="grid gap-2 border-b border-white/[0.05] px-4 py-4 last:border-0 md:grid-cols-[1.4fr_1fr_1fr_1fr_80px] md:items-center md:gap-4 md:px-5">
+        <div><p className="text-sm font-medium text-slate-200">{item.description}</p><p className={`mt-1 text-xs ${item.type === "income" ? "text-emerald-300" : item.type === "expense" ? "text-rose-300" : "text-sky-300"}`}>{transactionTypes[item.type]} · {formatIDR(item.amount)}{item.tags?.map(({ tag }) => tag?.name).filter(Boolean).map((tag) => ` · #${tag}`)}</p></div>
+        <p className="text-xs text-slate-400 md:text-sm">{item.category?.name ?? "—"}</p><p className="text-xs text-slate-400 md:text-sm">{item.account?.name ?? "—"}</p>
+        <p className="text-xs text-slate-500">{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(item.occurred_at))}</p>
+        <div className="flex gap-1 justify-self-start md:justify-self-end"><button title="Ubah transaksi" onClick={() => edit(item)} className="rounded-md p-2 text-slate-500 hover:bg-emerald-400/10 hover:text-emerald-300"><Pencil size={14}/></button><button title="Hapus transaksi" onClick={() => remove(item.id)} className="rounded-md p-2 text-slate-500 hover:bg-rose-400/10 hover:text-rose-300"><Trash2 size={15}/></button></div>
+      </div>) : <div className="grid min-h-48 place-items-center px-5 text-center"><div><p className="text-sm text-slate-300">{query || typeFilter !== "all" || accountFilter || categoryFilter || dateFrom || dateTo ? "Transaksi tidak ditemukan" : "Belum ada transaksi"}</p><p className="mt-1 text-xs text-slate-500">Riwayat transaksi Anda akan muncul di sini.</p></div></div>}
+    </div>
+    <div className="flex items-center justify-between text-xs text-slate-500"><span>{payload.count ? `Halaman ${page} dari ${totalPages} · ${payload.count} transaksi` : "Tidak ada hasil"}</span><div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="rounded-md border border-white/10 px-3 py-2 text-slate-300 disabled:opacity-40">Sebelumnya</button><button disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)} className="rounded-md border border-white/10 px-3 py-2 text-slate-300 disabled:opacity-40">Berikutnya</button></div></div>
+    {open && <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setOpen(false); setEditingId(null); } }}>
+      <div className="my-auto w-full max-w-xl rounded-2xl border border-white/10 bg-[#111820] p-5 shadow-2xl sm:p-7">
+        <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-semibold">{editingId ? "Ubah transaksi" : "Transaksi baru"}</h2><p className="mt-1 text-xs text-slate-500">Nominal dicatat dalam Rupiah Indonesia.</p></div><button onClick={() => { setOpen(false); setEditingId(null); }} aria-label="Tutup formulir" className="rounded-lg p-2 text-slate-400 hover:bg-white/5"><X size={18}/></button></div>
+        <form onSubmit={form.handleSubmit(save)} className="grid gap-4 sm:grid-cols-2">
+          <label className="text-sm text-slate-300">Jenis<select {...form.register("type")} className={fieldClass}><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option><option value="transfer">Transfer</option></select></label>
+          <label className="text-sm text-slate-300">Nominal (IDR)<input type="number" min="1" step="1" {...form.register("amount")} className={fieldClass}/>{form.formState.errors.amount && <span className="text-xs text-rose-300">Masukkan nominal yang valid.</span>}</label>
+          <label className="text-sm text-slate-300">Rekening<select {...form.register("account_id")} className={fieldClass}><option value="">Pilih rekening</option>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
+          {currentType === "transfer" ? <label className="text-sm text-slate-300">Rekening tujuan<select {...form.register("transfer_account_id")} className={fieldClass}><option value="">Pilih rekening tujuan</option>{payload.accounts.filter((account) => account.id !== selectedAccountId).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label> : <label className="text-sm text-slate-300">Kategori<select {...form.register("category_id")} className={fieldClass}><option value="">Pilih kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>}
+          <label className="text-sm text-slate-300">Tanggal dan waktu<input type="datetime-local" value={occurredAt ? jakartaDateTimeValue(occurredAt) : ""} onChange={(event) => { if (event.target.value) form.setValue("occurred_at", new Date(`${event.target.value}:00+07:00`).toISOString()); }} className={fieldClass}/></label>
+          <label className="text-sm text-slate-300">Metode pembayaran<input {...form.register("payment_method")} className={fieldClass} placeholder="Tunai, kartu debit…"/></label>
+          <label className="text-sm text-slate-300 sm:col-span-2">Keterangan<input {...form.register("description")} className={fieldClass} placeholder="Untuk apa transaksi ini?"/>{form.formState.errors.description && <span className="text-xs text-rose-300">Keterangan wajib diisi.</span>}</label>
+          <label className="text-sm text-slate-300 sm:col-span-2">Catatan<textarea {...form.register("notes")} rows={2} className={fieldClass} placeholder="Catatan opsional"/></label>
+          <label className="text-sm text-slate-300 sm:col-span-2">Tag<input value={tagsInput} onChange={(event) => setTagsInput(event.target.value)} className={fieldClass} placeholder="Pisahkan tag dengan koma"/></label>
+          <div className="flex justify-end gap-2 pt-2 sm:col-span-2"><button type="button" onClick={() => { setOpen(false); setEditingId(null); }} className="rounded-lg px-4 py-2.5 text-sm text-slate-400 hover:bg-white/5">Batal</button><button disabled={busy || payload.accounts.length === 0} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] disabled:opacity-50">{busy ? "Menyimpan…" : editingId ? "Simpan perubahan" : "Simpan transaksi"}</button></div>
+          {payload.accounts.length === 0 && <p className="text-xs text-amber-300 sm:col-span-2">Buat rekening terlebih dahulu sebelum menambahkan transaksi.</p>}
+        </form>
+      </div>
+    </div>}
+  </div>;
+}

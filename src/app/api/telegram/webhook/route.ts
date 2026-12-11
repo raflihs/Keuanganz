@@ -1,0 +1,277 @@
+import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { hashLinkCode, parseNaturalTransaction, sendTelegramMessage } from "@/lib/telegram";
+import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
+import { transactionSchema } from "@/lib/schemas";
+import { sendTransactionNotifications } from "@/lib/transaction-notifications";
+
+type TelegramUser = { id: number };
+type Message = { message_id: number; chat: { id: number; type: string }; from?: TelegramUser; text?: string };
+type CallbackQuery = { id: string; from: TelegramUser; data?: string; message?: Message };
+type TelegramUpdate = { update_id: number; message?: Message; callback_query?: CallbackQuery };
+
+async function reply(chatId: number, text: string, inlineKeyboard?: object[][]) {
+  return sendTelegramMessage(chatId, text, inlineKeyboard ? { inline_keyboard: inlineKeyboard } : undefined);
+}
+
+async function handleMessage(admin: ReturnType<typeof createAdminClient>, message: Message) {
+  const chatId = message.chat.id;
+  const telegramUserId = message.from?.id;
+  const text = message.text?.trim() ?? "";
+  if (!telegramUserId || !text) return;
+  if (message.chat.type !== "private") {
+    await reply(chatId, "Untuk melindungi data keuangan, gunakan Finora melalui chat pribadi dengan bot.");
+    return;
+  }
+
+  if (/^\/start\b/i.test(text)) {
+    await reply(chatId, "Selamat datang di Finora! Hubungkan akun lewat website dengan /hubungkan KODE, lalu gunakan /help untuk daftar perintah.");
+    return;
+  }
+  if (/^\/help\b/i.test(text)) {
+    await reply(chatId, "Perintah Finora:\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan catat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot\n\nContoh: Pengeluaran 25000 Makanan Tunai");
+    return;
+  }
+  if (/^\/hubungkan\b/i.test(text)) {
+    const code = text.split(/\s+/)[1];
+    if (!code) { await reply(chatId, "Gunakan format /hubungkan KODE. Buat kode sekali pakai dari Pengaturan → Telegram di situs."); return; }
+    const { data: connection, error } = await admin.from("telegram_connections").select("id,user_id").eq("link_code_hash", hashLinkCode(code)).gt("link_code_expires_at", new Date().toISOString()).is("telegram_user_id", null).maybeSingle();
+    if (error) throw new Error(`Telegram link lookup failed: ${error.message}`);
+    if (!connection) { await reply(chatId, "Kode tidak valid atau sudah kedaluwarsa. Buat kode baru dari website."); return; }
+    const { data: linked, error: updateError } = await admin.from("telegram_connections").update({
+      telegram_user_id: telegramUserId, telegram_chat_id: chatId, linked_at: new Date().toISOString(), link_code_hash: null, link_code_expires_at: null,
+    }).eq("id", connection.id).is("telegram_user_id", null).select("id").maybeSingle();
+    if (updateError) throw new Error(`Telegram link update failed: ${updateError.message}`);
+    await reply(chatId, linked ? "Akun Telegram berhasil dihubungkan. Data keuangan Anda kini dapat diakses melalui bot." : "Kode sudah digunakan. Buat kode baru dari website.");
+    return;
+  }
+
+  const { data: connection, error: connectionError } = await admin.from("telegram_connections").select("user_id").eq("telegram_user_id", telegramUserId).maybeSingle();
+  if (connectionError) throw new Error(`Telegram connection lookup failed: ${connectionError.message}`);
+  if (!connection) {
+    await reply(chatId, "Akun Telegram ini belum terhubung. Hubungkan terlebih dahulu melalui Pengaturan → Telegram di situs.");
+    return;
+  }
+  const userId = connection.user_id;
+  const command = text.split(/\s+/)[0].toLowerCase().replace(/@\w+$/, "");
+
+  if (command === "/pengaturan") {
+    const [{ data: profile, error: profileError }, { data: preferences, error: preferenceError }] = await Promise.all([
+      admin.from("profiles").select("currency,timezone").eq("user_id", userId).maybeSingle(),
+      admin.from("notification_preferences").select("transaction_recorded,budget_alerts,daily_reminder,nightly_summary").eq("user_id", userId).maybeSingle(),
+    ]);
+    if (profileError || preferenceError) throw new Error(`Settings lookup failed: ${profileError?.message ?? preferenceError?.message}`);
+    await reply(chatId, `PENGATURAN FINORA\nMata uang: ${profile?.currency ?? "IDR"}\nZona waktu: ${profile?.timezone ?? "Asia/Jakarta"}\nNotifikasi transaksi: ${preferences?.transaction_recorded ? "aktif" : "nonaktif"}\nNotifikasi anggaran: ${preferences?.budget_alerts ? "aktif" : "nonaktif"}\nPengingat harian: ${preferences?.daily_reminder ? "aktif" : "nonaktif"}\nRingkasan malam: ${preferences?.nightly_summary ? "aktif" : "nonaktif"}\n\nUbah preferensi di situs → Pengaturan.`);
+    return;
+  }
+
+  if (command === "/batal") {
+    const { error } = await admin.from("telegram_pending_transactions").delete().eq("user_id", userId).eq("telegram_user_id", telegramUserId);
+    if (error) throw new Error(`Pending transaction cancellation failed: ${error.message}`);
+    await reply(chatId, "Input transaksi yang menunggu konfirmasi telah dibatalkan.");
+    return;
+  }
+  if (command === "/catat" && text.split(/\s+/).length === 1) {
+    await reply(chatId, "Kirim transaksi seperti: `Pengeluaran 25000 Makanan Tunai` atau `Pemasukan 500000 Gaji BCA`.");
+    return;
+  }
+  if (["/hariini", "/mingguini", "/bulanini"].includes(command)) {
+    const now = new Date();
+    const period = command === "/hariini" ? "today" : command === "/mingguini" ? "week" : "month";
+    const { start, end } = getPeriodRange(period, now);
+    const [{ data: rows, error }, { data: accountRows, error: accountError }] = await Promise.all([
+      admin.from("transactions").select("type,amount,category:categories(name)").eq("user_id", userId).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end),
+      admin.from("accounts").select("initial_balance").eq("user_id", userId).eq("is_active", true),
+    ]);
+    if (error || accountError) throw new Error(`Report query failed: ${error?.message ?? accountError?.message}`);
+    const income = (rows ?? []).filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0);
+    const expense = (rows ?? []).filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0);
+    let balance = (accountRows ?? []).reduce((sum, account) => sum + Number(account.initial_balance), 0);
+    const { data: allTransactions, error: allError } = await admin.from("transactions").select("type,amount").eq("user_id", userId).eq("status", "active");
+    if (allError) throw new Error(`Balance query failed: ${allError.message}`);
+    for (const row of allTransactions ?? []) {
+      if (row.type === "income") balance += Number(row.amount);
+      if (row.type === "expense") balance -= Number(row.amount);
+    }
+    const breakdown = new Map<string, number>();
+    for (const row of rows ?? []) {
+      if (row.type !== "expense") continue;
+      const joinedCategory = row.category as unknown as { name: string } | { name: string }[] | null;
+      const category = Array.isArray(joinedCategory) ? joinedCategory[0]?.name : joinedCategory?.name;
+      const name = category ?? "Lainnya";
+      breakdown.set(name, (breakdown.get(name) ?? 0) + Number(row.amount));
+    }
+    const title = command === "/hariini" ? "HARI INI" : command === "/mingguini" ? "MINGGU INI" : "BULAN INI";
+    let response = `LAPORAN KEUANGAN ${title}\n\nTotal Pemasukan: Rp${income.toLocaleString("id-ID")}\nTotal Pengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus Kas Bersih: Rp${(income - expense).toLocaleString("id-ID")}\nTotal Saldo: Rp${balance.toLocaleString("id-ID")}`;
+    if (command === "/bulanini") {
+      response += "\n\nPENGELUARAN PER KATEGORI";
+      for (const [name, amount] of [...breakdown.entries()].sort((a, b) => b[1] - a[1])) response += `\n- ${name}: Rp${amount.toLocaleString("id-ID")}`;
+      const biggest = [...breakdown.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (biggest && expense > 0) response += `\n\nTerbesar: ${biggest[0]} — ${(biggest[1] / expense * 100).toFixed(1)}%`;
+      await reply(chatId, response, [[
+        { text: "Lihat transaksi", callback_data: "report:transactions" },
+        { text: "Bandingkan bulan lalu", callback_data: "report:previous" },
+      ], [{ text: "Buka dasbor", url: `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/` }]]);
+    } else await reply(chatId, response);
+    return;
+  }
+  if (command === "/saldo") {
+    const [{ data: accounts, error }, { data: transactions, error: txError }] = await Promise.all([
+      admin.from("accounts").select("id,name,type,initial_balance").eq("user_id", userId).eq("is_active", true),
+      admin.from("transactions").select("type,amount,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active"),
+    ]);
+    if (error || txError) throw new Error(`Account balance lookup failed: ${error?.message ?? txError?.message}`);
+    const balances = (accounts ?? []).map((account) => ({
+      name: account.name,
+      balance: calculateAccountBalance(account.initial_balance, account.id, transactions ?? []),
+    }));
+    await reply(chatId, `SALDO REKENING\n${balances.map((account) => `${account.name}: Rp${account.balance.toLocaleString("id-ID")}`).join("\n") || "Belum ada rekening."}\n\nTotal: Rp${balances.reduce((total, account) => total + account.balance, 0).toLocaleString("id-ID")}`);
+    return;
+  }
+  if (command === "/transaksi") {
+    const { data, error } = await admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").order("occurred_at", { ascending: false }).limit(8);
+    if (error) throw new Error(`Recent transaction lookup failed: ${error.message}`);
+    await reply(chatId, (data ?? []).map((row) => `${row.type === "income" ? "+" : "−"} Rp${Number(row.amount).toLocaleString("id-ID")} — ${row.description}`).join("\n") || "Belum ada transaksi.");
+    return;
+  }
+  if (command === "/cari") {
+    const term = text.split(/\s+/).slice(1).join(" ").trim().replace(/[%_]/g, "");
+    if (!term) { await reply(chatId, "Gunakan /cari kata kunci."); return; }
+    const { data, error } = await admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").ilike("description", `%${term}%`).order("occurred_at", { ascending: false }).limit(8);
+    if (error) throw new Error(`Transaction search failed: ${error.message}`);
+    await reply(chatId, (data ?? []).map((row) => `${row.type === "income" ? "Pemasukan" : row.type === "expense" ? "Pengeluaran" : "Transfer"} Rp${Number(row.amount).toLocaleString("id-ID")} — ${row.description}`).join("\n") || "Tidak ada transaksi yang cocok.");
+    return;
+  }
+  if (command === "/budget") {
+    const now = new Date(); const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10); const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
+    const { data, error } = await admin.from("budgets").select("id,name,amount,category_id,category:categories(name)").eq("user_id", userId).lte("period_start", end).gte("period_end", start);
+    if (error) throw new Error(`Budget lookup failed: ${error.message}`);
+    const lines = [];
+    for (const budget of data ?? []) {
+      let query = admin.from("transactions").select("amount").eq("user_id", userId).eq("status", "active").eq("type", "expense").gte("occurred_at", `${start}T00:00:00+07:00`).lte("occurred_at", `${end}T23:59:59+07:00`);
+      if (budget.category_id) query = query.eq("category_id", budget.category_id);
+      const { data: expenses, error: expenseError } = await query;
+      if (expenseError) throw new Error(`Budget usage lookup failed: ${expenseError.message}`);
+      const spent = (expenses ?? []).reduce((sum, item) => sum + Number(item.amount), 0);
+      lines.push(`${budget.name}: Rp${spent.toLocaleString("id-ID")} / Rp${Number(budget.amount).toLocaleString("id-ID")} (${Math.round(spent / Number(budget.amount) * 100)}%)`);
+    }
+    await reply(chatId, lines.join("\n") || "Belum ada anggaran untuk bulan ini.");
+    return;
+  }
+  if (command === "/target") {
+    const { data, error } = await admin.from("savings_goals").select("name,current_amount,target_amount,status").eq("user_id", userId).eq("status", "active");
+    if (error) throw new Error(`Savings goal lookup failed: ${error.message}`);
+    await reply(chatId, (data ?? []).map((goal) => `${goal.name}: Rp${Number(goal.current_amount).toLocaleString("id-ID")} / Rp${Number(goal.target_amount).toLocaleString("id-ID")} (${Math.round(Number(goal.current_amount) / Number(goal.target_amount) * 100)}%)`).join("\n") || "Belum ada target tabungan aktif.");
+    return;
+  }
+
+  const [{ data: accounts, error: accountError }, { data: categories, error: categoryError }] = await Promise.all([
+    admin.from("accounts").select("id,name").eq("user_id", userId).eq("is_active", true),
+    admin.from("categories").select("id,name,type").eq("user_id", userId).eq("is_active", true),
+  ]);
+  if (accountError || categoryError) throw new Error(`Transaction options lookup failed: ${accountError?.message ?? categoryError?.message}`);
+  const parsed = parseNaturalTransaction(text, accounts ?? [], categories ?? []);
+  if ("error" in parsed) { await reply(chatId, typeof parsed.error === "string" ? parsed.error : "Transaksi belum cukup jelas. Mohon lengkapi nominal, kategori, dan rekening."); return; }
+  const { data: awaitingEdit, error: awaitingError } = await admin.from("telegram_pending_transactions").select("id").eq("user_id", userId).eq("telegram_user_id", telegramUserId).eq("awaiting_edit", true).gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (awaitingError) throw new Error(`Pending edit lookup failed: ${awaitingError.message}`);
+  if (awaitingEdit) {
+    const { error: editError } = await admin.from("telegram_pending_transactions").update({ transaction_data: parsed.data, awaiting_edit: false }).eq("id", awaitingEdit.id);
+    if (editError) throw new Error(`Pending transaction edit failed: ${editError.message}`);
+    await reply(chatId, `Transaksi diperbarui:\n${parsed.data.type === "income" ? "Pemasukan" : "Pengeluaran"} Rp${parsed.data.amount.toLocaleString("id-ID")}\n${parsed.data.description}\n\nSimpan perubahan ini?`, [[
+      { text: "✅ Simpan transaksi", callback_data: `save:${awaitingEdit.id}` },
+      { text: "❌ Batalkan", callback_data: `cancel:${awaitingEdit.id}` },
+    ]]);
+    return;
+  }
+  const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").insert({
+    user_id: userId, telegram_user_id: telegramUserId, transaction_data: parsed.data,
+  }).select("id").single();
+  if (pendingError) throw new Error(`Pending transaction creation failed: ${pendingError.message}`);
+  await reply(chatId, `Konfirmasi transaksi:\n${parsed.data.type === "income" ? "Pemasukan" : "Pengeluaran"} Rp${parsed.data.amount.toLocaleString("id-ID")}\n${parsed.data.description}\n\nSimpan transaksi ini?`, [[
+    { text: "✅ Simpan transaksi", callback_data: `save:${pending.id}` },
+    { text: "❌ Batalkan", callback_data: `cancel:${pending.id}` },
+  ], [{ text: "✏️ Edit", callback_data: `edit:${pending.id}` }]]);
+}
+
+async function handleCallback(admin: ReturnType<typeof createAdminClient>, callback: CallbackQuery, updateId: number) {
+  const chatId = callback.message?.chat.id;
+  const telegramUserId = callback.from.id;
+  const data = callback.data ?? "";
+  if (!chatId) return;
+  if (callback.message?.chat.type !== "private") return;
+  const { data: connection, error } = await admin.from("telegram_connections").select("user_id").eq("telegram_user_id", telegramUserId).maybeSingle();
+  if (error) throw new Error(`Telegram callback authorization failed: ${error.message}`);
+  if (!connection) { await reply(chatId, "Akun Telegram belum terhubung."); return; }
+
+  const [action, id] = data.split(":");
+  if (action === "save" && id) {
+    const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").select("transaction_data").eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId).gt("expires_at", new Date().toISOString()).maybeSingle();
+    if (pendingError) throw new Error(`Pending transaction lookup failed: ${pendingError.message}`);
+    if (!pending) { await reply(chatId, "Transaksi tidak ditemukan atau konfirmasinya kedaluwarsa."); return; }
+    const parsedTransaction = transactionSchema.safeParse(pending.transaction_data);
+    if (!parsedTransaction.success) throw new Error("Pending Telegram transaction failed validation.");
+    const { error: insertError } = await admin.from("transactions").insert({
+      ...parsedTransaction.data, user_id: connection.user_id, source: "telegram", idempotency_key: `telegram:${updateId}`,
+    });
+    if (insertError && insertError.code !== "23505") throw new Error(`Telegram transaction insert failed: ${insertError.message}`);
+    if (!insertError) await sendTransactionNotifications(admin, connection.user_id, parsedTransaction.data, false);
+    const { error: deleteError } = await admin.from("telegram_pending_transactions").delete().eq("id", id);
+    if (deleteError) throw new Error(`Pending transaction cleanup failed: ${deleteError.message}`);
+    await reply(chatId, "✅ Transaksi berhasil dicatat.");
+  } else if (action === "cancel" && id) {
+    const { error: deleteError } = await admin.from("telegram_pending_transactions").delete().eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId);
+    if (deleteError) throw new Error(`Pending transaction cancellation failed: ${deleteError.message}`);
+    await reply(chatId, "Transaksi dibatalkan.");
+  } else if (action === "edit" && id) {
+    const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").update({ awaiting_edit: true }).eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId).gt("expires_at", new Date().toISOString()).select("id").maybeSingle();
+    if (pendingError) throw new Error(`Pending transaction edit request failed: ${pendingError.message}`);
+    await reply(chatId, pending ? "Kirim ulang transaksi dengan detail yang benar, misalnya: Pengeluaran 25000 Makanan Tunai." : "Transaksi tidak ditemukan atau konfirmasinya kedaluwarsa.");
+  } else if (data === "report:transactions") {
+    await handleMessage(admin, { message_id: 0, chat: { id: chatId, type: "private" }, from: { id: telegramUserId }, text: "/transaksi" });
+  } else if (data === "report:previous") {
+    const { start, end } = getPeriodRange("last_month");
+    const { data: rows, error: reportError } = await admin.from("transactions").select("type,amount").eq("user_id", connection.user_id).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end);
+    if (reportError) throw new Error(`Previous month report failed: ${reportError.message}`);
+    const income = (rows ?? []).filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0);
+    const expense = (rows ?? []).filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0);
+    await reply(chatId, `PERBANDINGAN BULAN LALU\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
+  }
+}
+
+export async function POST(request: Request) {
+  const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+  const suppliedSecret = request.headers.get("x-telegram-bot-api-secret-token");
+  if (!expectedSecret || !suppliedSecret) return NextResponse.json({ error: "Permintaan tidak terautentikasi." }, { status: 401 });
+  const expected = Buffer.from(expectedSecret);
+  const supplied = Buffer.from(suppliedSecret);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return NextResponse.json({ error: "Permintaan tidak terautentikasi." }, { status: 401 });
+
+  let update: TelegramUpdate;
+  try { update = await request.json() as TelegramUpdate; }
+  catch { return NextResponse.json({ error: "Format JSON tidak valid." }, { status: 400 }); }
+  if (!Number.isSafeInteger(update.update_id)) return NextResponse.json({ error: "ID pembaruan tidak ditemukan." }, { status: 400 });
+  const senderId = update.message?.from?.id ?? update.callback_query?.from.id;
+  if (!senderId) return NextResponse.json({ ok: true });
+
+  let admin: ReturnType<typeof createAdminClient> | null = null;
+  try {
+    admin = createAdminClient();
+    const { data: allowed, error: limitError } = await admin.rpc("consume_telegram_rate_limit", { p_key: String(senderId), p_limit: 30, p_window_seconds: 60 });
+    if (limitError) throw new Error(`Telegram rate-limit check failed: ${limitError.message}`);
+    if (!allowed) return NextResponse.json({ error: "Batas permintaan telah tercapai." }, { status: 429 });
+    const { error: updateError } = await admin.from("telegram_updates").insert({ update_id: update.update_id });
+    if (updateError?.code === "23505") return NextResponse.json({ ok: true });
+    if (updateError) throw new Error(`Telegram idempotency check failed: ${updateError.message}`);
+    if (update.callback_query) await handleCallback(admin, update.callback_query, update.update_id);
+    else     if (update.message) await handleMessage(admin, update.message);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    if (admin) {
+      const { error: cleanupError } = await admin.from("telegram_updates").delete().eq("update_id", update.update_id);
+      if (cleanupError) console.error("Pembaruan Telegram yang gagal tidak dapat dibuka kembali untuk dicoba ulang:", cleanupError);
+    }
+    console.error("Webhook Telegram gagal diproses:", error);
+    return NextResponse.json({ error: "Webhook gagal diproses." }, { status: 500 });
+  }
+}
