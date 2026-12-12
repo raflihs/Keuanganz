@@ -30,7 +30,11 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   if (/^\/help\b/i.test(text)) {
-    await reply(chatId, "Perintah Finora:\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan catat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot\n\nContoh: Pengeluaran 25000 Makanan Tunai");
+    await reply(chatId, "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
+    return;
+  }
+  if (/^\/tutorial\b/i.test(text)) {
+    await reply(chatId, "TUTORIAL BOT FINORA\n\n1. HUBUNGKAN AKUN\nDi situs Finora, buka Pengaturan → Telegram, buat kode penghubung, lalu kirim /hubungkan KODE di chat pribadi ini. Kode berlaku 10 menit.\n\n2. CATAT TRANSAKSI\nKirim contoh berikut atau awali dengan /catat:\nPengeluaran 25000 Makanan Tunai makan siang\nPemasukan 500000 Gaji BCA\n\nGanti Tunai atau BCA dengan nama rekening Anda, dan gunakan nama kategori yang tersedia di akun. Rekening dan kategori dapat dikelola di situs. Nominal juga dapat ditulis seperti 25rb atau 1,5 juta.\n\nTanggal otomatis hari ini. Tambahkan kata kemarin untuk mencatat transaksi pada hari sebelumnya, misalnya: Pengeluaran 25rb Makanan Tunai kemarin makan siang.\n\nBot akan menampilkan ringkasan transaksi. Tekan Simpan transaksi untuk mencatat, Edit untuk mengubah, atau Batalkan untuk membatalkan. Gunakan /batal untuk membatalkan input yang masih menunggu.\n\n3. PERINTAH LAIN\n/saldo — lihat saldo rekening\n/hariini, /mingguini, /bulanini — lihat ringkasan keuangan\n/budget — lihat penggunaan anggaran\n/target — lihat target tabungan\n/transaksi — lihat transaksi terbaru\n/cari kata kunci — cari transaksi\n/pengaturan — lihat pengaturan bot\n/help — daftar perintah\n\nTransfer antar rekening dicatat melalui situs Finora; pencatatan bot saat ini mendukung pemasukan dan pengeluaran.");
     return;
   }
   if (/^\/hubungkan\b/i.test(text)) {

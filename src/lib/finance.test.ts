@@ -49,6 +49,31 @@ describe("Telegram transaction parser", () => {
     }
   });
 
+  it("accepts tutorial examples with the /catat prefix without adding it to the description", () => {
+    const exampleAccounts = [{ id: "cash-id", name: "Tunai" }, { id: "bank-id", name: "BCA" }];
+    const exampleCategories = [
+      { id: "food-id", name: "Makanan", type: "expense" },
+      { id: "salary-id", name: "Gaji", type: "income" },
+    ];
+    const expense = parseNaturalTransaction("/catat Pengeluaran 25000 Makanan Tunai makan siang", exampleAccounts, exampleCategories);
+    const income = parseNaturalTransaction("Pemasukan 500000 Gaji BCA", exampleAccounts, exampleCategories);
+
+    expect("data" in expense && expense.data).toMatchObject({
+      type: "expense",
+      amount: 25000,
+      account_id: "cash-id",
+      category_id: "food-id",
+      description: "makan siang",
+    });
+    expect("data" in income && income.data).toMatchObject({
+      type: "income",
+      amount: 500000,
+      account_id: "bank-id",
+      category_id: "salary-id",
+      description: "Gaji",
+    });
+  });
+
   it("asks for clarification when transaction type is ambiguous", () => {
     const result = parseNaturalTransaction("25000 Cash", accounts, categories);
     expect("error" in result).toBe(true);

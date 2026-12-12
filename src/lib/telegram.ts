@@ -67,6 +67,7 @@ export function parseNaturalTransaction(text: string, accounts: { id: string; na
   if (/\bkemarin\b/i.test(lower)) occurredAt.setDate(occurredAt.getDate() - 1);
   const cleanDescription = text
     .replace(amountMatch[0], "")
+    .replace(/\/catat\b/gi, "")
     .replace(/\b(pengeluaran|pemasukan|expense|income|kemarin|tadi|hari ini|pakai|dengan)\b/gi, "")
     .replace(new RegExp(`\\b${account.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "")
     .replace(new RegExp(`\\b${category.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "")
