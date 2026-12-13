@@ -43,6 +43,7 @@ type Health = {
 };
 type Anomaly = { id: string; kind: string; severity: "low" | "medium" | "high"; description: string; detected_at: string };
 type AuditEvent = { id: number; entity_type: string | null; entity_id: string | null; action: string; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null; created_at: string };
+type AssistantHistory = { id: string; question: string; answer: string; model: string; created_at: string };
 type Insights = { forecast: Forecast; health: Health; anomalies: Anomaly[]; generatedAt: string };
 type SimulationPoint = {
   days: number;
@@ -71,6 +72,10 @@ export function FinancialInsightsManager() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [assistantError, setAssistantError] = useState("");
+  const [assistantWarning, setAssistantWarning] = useState("");
+  const [assistantHistory, setAssistantHistory] = useState<AssistantHistory[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState("");
   const [asking, setAsking] = useState(false);
   const [scenario, setScenario] = useState({
     monthly_income_change: "0",
@@ -122,6 +127,21 @@ export function FinancialInsightsManager() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/assistant")
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "Riwayat Gemini tidak dapat dimuat.");
+        if (active) setAssistantHistory(data.history ?? []);
+      })
+      .catch((reason: unknown) => {
+        if (active) setHistoryError(reason instanceof Error ? reason.message : "Riwayat Gemini tidak dapat dimuat.");
+      })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, []);
+
   async function runSimulation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -167,6 +187,7 @@ export function FinancialInsightsManager() {
   async function answerQuestion(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAssistantError("");
+    setAssistantWarning("");
     setAnswer("");
     setAsking(true);
     try {
@@ -178,6 +199,10 @@ export function FinancialInsightsManager() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Asisten keuangan tidak dapat menjawab.");
       setAnswer(data.answer);
+      if (data.historyItem) {
+        setAssistantHistory((current) => [data.historyItem, ...current.filter((item) => item.id !== data.historyItem.id)].slice(0, 50));
+      }
+      if (data.warning) setAssistantWarning(data.warning);
     } catch (reason) {
       setAssistantError(reason instanceof Error ? reason.message : "Asisten keuangan tidak dapat menjawab.");
     } finally {
@@ -294,6 +319,7 @@ export function FinancialInsightsManager() {
           </div>
         </form>
         {assistantError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{assistantError}</p>}
+        {assistantWarning && <p role="status" className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-200">{assistantWarning}</p>}
         {answer && <div aria-live="polite" className="mt-3 whitespace-pre-wrap rounded-lg bg-white/[0.03] p-4 text-sm leading-6 text-slate-300"><p className="mb-2 text-xs font-medium text-emerald-300">Jawaban Gemini</p>{answer.replace(/\*\*(.*?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+/gm, "• ")}</div>}
         <p className="mt-3 text-[11px] text-slate-600">Asisten tidak mengubah data keuangan. Pemakaian dibatasi 10 pertanyaan per jam untuk setiap akun.</p>
       </article>
@@ -310,6 +336,25 @@ export function FinancialInsightsManager() {
         {simulation && <div className="mt-4 grid gap-2 sm:grid-cols-3">{simulation.map((item) => <div key={item.days} className="rounded-lg bg-white/[0.03] p-3"><p className="text-xs text-slate-500">{item.days} hari</p><p className="mt-1 text-sm font-medium text-slate-200">{formatIDR(item.simulated_available_balance)}</p><p className="mt-1 text-[10px] text-slate-500">Dasar {formatIDR(item.baseline_balance)}</p>{item.goal_projected_amount !== null && <p className="mt-1 text-[10px] text-emerald-300">{item.goal_name}: {formatIDR(item.goal_projected_amount)}</p>}</div>)}</div>}
         <p className="mt-3 text-[11px] text-slate-600">Simulasi memakai proyeksi historis sebagai dasar dan hanya bersifat ilustratif.</p>
       </article>
+    </section>
+    <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+        <div><h2 className="font-medium">Riwayat tanya jawab Gemini</h2><p className="mt-1 text-xs text-slate-500">Sampai 50 percakapan terbaru yang tersimpan untuk akun Anda. Pilih pertanyaan untuk membuka jawabannya.</p></div>
+        <span className="text-xs text-slate-600">{assistantHistory.length} percakapan</span>
+      </div>
+      {historyLoading ? <p className="mt-4 text-sm text-slate-500">Memuat riwayat tanya jawab…</p>
+        : historyError ? <p role="alert" className="mt-4 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{historyError}</p>
+          : assistantHistory.length ? <div className="mt-4 space-y-2">{assistantHistory.map((item, index) => <details key={item.id} open={index === 0} className="group rounded-lg border border-white/[0.06] bg-white/[0.02]">
+            <summary className="flex cursor-pointer list-none flex-col justify-between gap-2 p-3 sm:flex-row sm:items-center">
+              <span className="text-sm font-medium text-slate-300">{item.question}</span>
+              <time className="shrink-0 text-[11px] text-slate-500">{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(item.created_at))}</time>
+            </summary>
+            <div className="border-t border-white/[0.05] px-3 py-3">
+              <p className="mb-2 text-xs font-medium text-emerald-300">Jawaban Gemini · {item.model}</p>
+              <p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">{item.answer.replace(/\*\*(.*?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+/gm, "• ")}</p>
+            </div>
+          </details>)}</div>
+            : <p className="mt-4 rounded-lg bg-white/[0.03] p-4 text-sm text-slate-500">Belum ada riwayat. Pertanyaan dan jawaban baru akan tersimpan di sini.</p>}
     </section>
   </div>;
 }

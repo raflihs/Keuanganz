@@ -18,6 +18,26 @@ const MAXIMUM_ROUTE_TIME_MS = 58_000;
 
 export const maxDuration = 60;
 
+export async function GET() {
+  const supabase = await createClient();
+  if (!supabase) return NextResponse.json({ error: "Basis data belum dikonfigurasi." }, { status: 503 });
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Sesi tidak valid. Silakan masuk kembali." }, { status: 401 });
+
+  const { data, error } = await supabase.from("ai_assistant_history")
+    .select("id,question,answer,model,created_at")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error) {
+    console.error("Riwayat tanya jawab Gemini gagal dimuat:", error);
+    return NextResponse.json({
+      error: "Riwayat Gemini belum tersedia. Pastikan migration riwayat asisten sudah diterapkan ke Supabase.",
+    }, { status: 500 });
+  }
+  return NextResponse.json({ history: data ?? [] }, { headers: { "Cache-Control": "no-store" } });
+}
+
 function getAnswer(result: GeminiResponse) {
   return result.candidates?.[0]?.content?.parts
     ?.map((part) => part.text ?? "")
@@ -133,7 +153,21 @@ export async function POST(request: Request) {
       }
       answer = expanded.answer;
     }
-    return NextResponse.json({ answer, provider: "Gemini" }, { headers: { "Cache-Control": "no-store" } });
+    const { data: historyItem, error: historyError } = await supabase.from("ai_assistant_history").insert({
+      user_id: user.id,
+      question: parsed.data.question,
+      answer,
+      model,
+    }).select("id,question,answer,model,created_at").single();
+    if (historyError) {
+      console.error("Jawaban Gemini berhasil dibuat, tetapi riwayat gagal disimpan:", historyError);
+      return NextResponse.json({
+        answer,
+        provider: "Gemini",
+        warning: "Jawaban berhasil dibuat, tetapi riwayat belum tersimpan. Pastikan migration riwayat Gemini sudah diterapkan.",
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+    return NextResponse.json({ answer, provider: "Gemini", historyItem }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Asisten Gemini gagal memproses permintaan:", { stage, error });
     return NextResponse.json({
