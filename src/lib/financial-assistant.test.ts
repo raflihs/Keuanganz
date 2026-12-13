@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFinancialAssistantContext, countAssistantWords } from "@/lib/financial-assistant";
+import { buildFinancialAssistantContext, countAssistantWords, getAssistantRetryTimeout } from "@/lib/financial-assistant";
 import type { FinancialInsightInput } from "@/lib/advanced-finance";
 
 const input: FinancialInsightInput = {
@@ -45,5 +45,16 @@ describe("countAssistantWords", () => {
   it("handles whitespace and empty text", () => {
     expect(countAssistantWords("  ")).toBe(0);
     expect(countAssistantWords("Rencana\nmenabung 300 ribu")).toBe(4);
+  });
+});
+
+describe("getAssistantRetryTimeout", () => {
+  it("uses the available function time instead of a short fixed retry timeout", () => {
+    expect(getAssistantRetryTimeout(40_000)).toBe(39_000);
+  });
+
+  it("keeps a second request within the configured maximum and leaves route overhead", () => {
+    expect(getAssistantRetryTimeout(58_000)).toBe(45_000);
+    expect(getAssistantRetryTimeout(500)).toBe(0);
   });
 });

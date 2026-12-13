@@ -12,6 +12,10 @@ export function countAssistantWords(answer: string) {
   return answer.trim().split(/\s+/).filter(Boolean).length;
 }
 
+export function getAssistantRetryTimeout(remainingMs: number) {
+  return Math.max(0, Math.min(45_000, remainingMs - 1_000));
+}
+
 export function buildFinancialAssistantContext(input: FinancialInsightInput, now = new Date()) {
   const forecast = calculateForecast(input, now);
   const health = calculateFinancialHealth(input, now);
