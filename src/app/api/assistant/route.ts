@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { buildFinancialAssistantContext } from "@/lib/financial-assistant";
+import { getGeminiErrorMessage } from "@/lib/gemini-errors";
 import { loadInsightInput } from "@/lib/financial-insights-data";
 import { createClient } from "@/lib/supabase/server";
 
@@ -20,6 +21,10 @@ export async function POST(request: Request) {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "Asisten Gemini belum dikonfigurasi. Tambahkan GEMINI_API_KEY pada pengaturan server." }, { status: 503 });
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(model)) {
+    return NextResponse.json({ error: "Konfigurasi GEMINI_MODEL tidak valid." }, { status: 500 });
+  }
   const bodyText = await request.text();
   if (new TextEncoder().encode(bodyText).byteLength > 4096) {
     return NextResponse.json({ error: "Pertanyaan terlalu besar." }, { status: 413 });
@@ -42,7 +47,7 @@ export async function POST(request: Request) {
     }
 
     const context = buildFinancialAssistantContext(input, now);
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -72,10 +77,10 @@ export async function POST(request: Request) {
       cache: "no-store",
     });
     if (!response.ok) {
-      console.error("Permintaan Gemini gagal dengan status HTTP:", response.status);
-      return NextResponse.json({ error: response.status === 429
-        ? "Layanan Gemini sedang mencapai batas penggunaan. Coba lagi nanti."
-        : "Layanan Gemini tidak dapat menjawab saat ini." }, { status: 502 });
+      const errorPayload: unknown = await response.json().catch(() => null);
+      const error = getGeminiErrorMessage(response.status, errorPayload, model, apiKey);
+      console.error("Permintaan Gemini gagal:", { status: response.status, error });
+      return NextResponse.json({ error }, { status: 502 });
     }
     const result = await response.json() as GeminiResponse;
     const answer = result.candidates?.[0]?.content?.parts
