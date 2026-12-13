@@ -6,6 +6,12 @@ import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
 import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
 import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
+import {
+  isFinancialContentId,
+  sendFinancialContent,
+  sendTelegramFavoriteContents,
+  toggleTelegramContentFavorite,
+} from "@/lib/financial-content-telegram";
 
 type TelegramUser = { id: number };
 type Message = { message_id: number; chat: { id: number; type: string }; from?: TelegramUser; text?: string };
@@ -130,7 +136,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   if (/^\/help\b/i.test(text)) {
-    await reply(chatId, "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
+    await reply(chatId, "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
     return;
   }
   if (/^\/tutorial\b/i.test(text)) {
@@ -152,6 +158,11 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       "Periksa ringkasan transaksi lalu tekan Simpan transaksi, Edit, atau Batalkan. Gunakan /batal untuk membatalkan input yang menunggu.",
       "",
       "3. PERINTAH LAIN",
+      "/wisdom — kata bijak keuangan hari ini",
+      "/wisdomnext — tampilkan kata bijak lain",
+      "/tip — tips keuangan hari ini",
+      "/challenge — tantangan menabung hari ini",
+      "/favoritewisdom — lihat kata bijak favorit",
       "/saldo — saldo rekening",
       "/hariini, /mingguini, /bulanini — ringkasan keuangan",
       "/budget — penggunaan anggaran",
@@ -187,6 +198,23 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   }
   const userId = connection.user_id;
   const command = text.split(/\s+/)[0].toLowerCase().replace(/@\w+$/, "");
+
+  if (command === "/wisdom" || command === "/wisdomnext") {
+    await sendFinancialContent(admin, userId, chatId, "daily_wisdom", command === "/wisdomnext");
+    return;
+  }
+  if (command === "/tip") {
+    await sendFinancialContent(admin, userId, chatId, "daily_tip");
+    return;
+  }
+  if (command === "/challenge") {
+    await sendFinancialContent(admin, userId, chatId, "saving_challenge");
+    return;
+  }
+  if (command === "/favoritewisdom") {
+    await sendTelegramFavoriteContents(admin, userId, chatId);
+    return;
+  }
 
   if (command === "/pengaturan") {
     const [{ data: profile, error: profileError }, { data: preferences, error: preferenceError }] = await Promise.all([
@@ -341,6 +369,18 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   if (!connection) { await reply(chatId, "Akun Telegram belum terhubung."); return; }
 
   const [action, id, subjectId] = data.split(":");
+  if (action === "wnext" || action === "wtip") {
+    await sendFinancialContent(admin, connection.user_id, chatId, action === "wtip" ? "daily_tip" : "daily_wisdom", action === "wnext");
+    return;
+  }
+  if (action === "wfav" && id && isFinancialContentId(id)) {
+    const { data: content, error: contentError } = await admin.from("financial_contents").select("id").eq("id", id).maybeSingle();
+    if (contentError) throw new Error(`Favorite financial content validation failed: ${contentError.message}`);
+    if (!content) { await reply(chatId, "Konten ini sudah tidak tersedia."); return; }
+    const favorite = await toggleTelegramContentFavorite(admin, connection.user_id, id);
+    await reply(chatId, favorite ? "❤️ Disimpan ke kata bijak favorit." : "Kata bijak dihapus dari favorit.");
+    return;
+  }
   if (action === "anom" && id && subjectId && (id === "ignore" || id === "confirm")) {
     const { data: updated, error: anomalyError } = await admin.from("financial_anomalies")
       .update({ status: id === "ignore" ? "ignored" : "confirmed", resolved_at: new Date().toISOString() })

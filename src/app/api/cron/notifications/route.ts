@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   tomorrowDate.setDate(tomorrowDate.getDate() + 1);
   const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(tomorrowDate);
   const [{ data: preferences, error }, { data: bills, error: billsError }, { data: balanceRules, error: rulesError }] = await Promise.all([
-    admin.from("notification_preferences").select("user_id,daily_reminder,nightly_summary,bill_reminders").or("daily_reminder.eq.true,nightly_summary.eq.true,bill_reminders.eq.true"),
+    admin.from("notification_preferences").select("user_id,daily_reminder,nightly_summary,bill_reminders,daily_checkin_enabled,daily_checkin_time,timezone").or("daily_reminder.eq.true,nightly_summary.eq.true,bill_reminders.eq.true"),
     admin.from("bills").select("user_id,name,amount,due_date").eq("is_paid", false).eq("reminder_enabled", true).eq("due_date", tomorrow),
     admin.from("automation_rules").select("id,user_id,name,account_id,threshold_amount").eq("rule_type", "low_account_balance").eq("is_active", true),
   ]);
@@ -36,7 +36,8 @@ export async function GET(request: Request) {
     const expense = (transactions ?? []).filter((item) => item.type === "expense").reduce((sum, item) => sum + Number(item.amount), 0);
     const messages: string[] = [];
     if (setting?.daily_reminder && transactions?.length === 0) messages.push("📝 Pengingat: belum ada transaksi yang dicatat hari ini.");
-    if (setting?.nightly_summary) messages.push(`📊 Ringkasan keuangan hari ini\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
+    const configuredCheckinAtEight = setting?.daily_checkin_enabled && setting.timezone === "Asia/Jakarta" && String(setting.daily_checkin_time).slice(0, 5) === "20:00";
+    if (setting?.nightly_summary && !configuredCheckinAtEight) messages.push(`📊 Ringkasan keuangan hari ini\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
     if (setting?.bill_reminders && userBills.length) messages.push(`🔔 Tagihan jatuh tempo besok\n${userBills.map((bill) => `${bill.name}: Rp${Number(bill.amount).toLocaleString("id-ID")}`).join("\n")}`);
     for (const message of messages) {
       try { await sendTelegramMessage(connection.telegram_chat_id, message); sent++; }

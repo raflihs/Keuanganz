@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { calculateSavingRate, formatIDR, getPeriodRange, getSixMonthStart } from "@/lib/finance";
 import { CashflowChart } from "@/components/cashflow-chart";
 import { DashboardPeriodSelector } from "@/components/dashboard-period-selector";
+import { DailyFinancialWisdom } from "@/components/daily-financial-wisdom";
 
 type Transaction = {
   id: string; type: "income" | "expense" | "transfer"; amount: number; description: string;
@@ -103,6 +104,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       </div>
       {!configured && <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-4 py-3 text-sm text-amber-100">Hubungkan Supabase dengan mengisi variabel lingkungan di <code>.env.local</code>. Data keuangan contoh tidak ditampilkan.</div>}
       {dataError && <div role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] px-4 py-3 text-sm text-rose-200">Gagal memuat seluruh data keuangan: {dataError}</div>}
+      {configured && <DailyFinancialWisdom/>}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {cards.map(({ title, value, icon: Icon, color, change }) => (
           <article key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition hover:border-white/15">

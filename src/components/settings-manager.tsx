@@ -6,7 +6,7 @@ import { Bell, Save } from "lucide-react";
 
 type FormData = {
   profile: { full_name: string; currency: string; timezone: string; appearance: string };
-  notifications: Record<string, boolean | number>;
+  notifications: Record<string, boolean | number | string>;
 };
 const toggles = [
   ["transaction_recorded", "Konfirmasi pencatatan transaksi"],
@@ -17,6 +17,16 @@ const toggles = [
   ["bill_reminders", "Pengingat tagihan"],
   ["goal_reached", "Target tabungan tercapai"],
   ["anomaly_alerts", "Peringatan transaksi tidak biasa"],
+  ["daily_wisdom_enabled", "Kirim Daily Financial Wisdom melalui Telegram"],
+  ["daily_tip_enabled", "Kirim tips keuangan melalui Telegram"],
+  ["daily_checkin_enabled", "Kirim ringkasan keuangan harian"],
+  ["weekly_reflection_enabled", "Kirim refleksi keuangan mingguan"],
+] as const;
+const scheduleTimes = [
+  ["daily_wisdom_time", "Jam kirim Daily Financial Wisdom", "07:00"],
+  ["daily_tip_time", "Jam kirim tips keuangan", "08:00"],
+  ["daily_checkin_time", "Jam kirim ringkasan harian", "20:00"],
+  ["weekly_reflection_time", "Jam kirim refleksi hari Minggu", "19:00"],
 ] as const;
 const input = "mt-1.5 w-full rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm outline-none focus:border-emerald-400/50";
 
@@ -35,18 +45,24 @@ export function SettingsManager() {
       if (!response.ok) throw new Error(value.error ?? "Pengaturan tidak dapat dimuat.");
       const profile = value.profile ?? { full_name: "", currency: "IDR", timezone: "Asia/Jakarta", appearance: "dark" };
       document.documentElement.dataset.theme = profile.appearance === "system" ? "dark" : profile.appearance;
-      setData({ profile, notifications: value.notifications ?? { large_expense_threshold: 1000000 } });
+      setData({ profile, notifications: { large_expense_threshold: 1000000, ...(value.notifications ?? {}) } });
     }).catch((reason) => setError(reason instanceof Error ? reason.message : "Pengaturan tidak dapat dimuat."));
   }, []);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!data) return;
     setBusy(true); setError(""); setNotice("");
-    const response = await fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data.profile, ...data.notifications }) });
-    const result = await response.json();
-    setBusy(false);
-    if (!response.ok) { setError(result.error ?? "Pengaturan tidak dapat disimpan."); return; }
-    setNotice("Pengaturan berhasil disimpan.");
+    try {
+      const { timezone: notificationTimezone, ...notificationFields } = data.notifications;
+      const response = await fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data.profile, ...notificationFields, notification_timezone: notificationTimezone }) });
+      const result = await response.json();
+      if (!response.ok) { setError(result.error ?? "Pengaturan tidak dapat disimpan."); return; }
+      setNotice("Pengaturan berhasil disimpan.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Pengaturan tidak dapat disimpan.");
+    } finally {
+      setBusy(false);
+    }
   }
   if (!data) return <p className="text-sm text-slate-400">{error || "Memuat pengaturan…"}</p>;
 
@@ -62,6 +78,10 @@ export function SettingsManager() {
       </div></section>
       <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"><h2 className="flex items-center gap-2 font-medium"><Bell size={16} className="text-emerald-300"/> Preferensi notifikasi</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{toggles.map(([key, label]) => <label key={key} className="flex items-center justify-between gap-4 rounded-lg border border-white/[0.05] px-3.5 py-3 text-sm text-slate-300"><span>{label}</span><input type="checkbox" checked={Boolean(data.notifications[key])} onChange={(event) => setData({ ...data, notifications: { ...data.notifications, [key]: event.target.checked } })} className="size-4 accent-emerald-400"/></label>)}
         <label className="rounded-lg border border-white/[0.05] px-3.5 py-3 text-sm text-slate-300">Ambang pengeluaran besar (IDR)<input type="number" min="1" value={Number(data.notifications.large_expense_threshold ?? 1000000)} onChange={(event) => setData({ ...data, notifications: { ...data.notifications, large_expense_threshold: Number(event.target.value) } })} className={input}/></label>
+      </div></section>
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"><h2 className="font-medium">Jadwal konten keuangan</h2><p className="mt-1 text-xs text-slate-500">Jadwal menggunakan zona waktu notifikasi dan berjalan setiap 15 menit.</p><div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <label className="text-sm text-slate-300">Zona waktu notifikasi<select value={String(data.notifications.timezone ?? "Asia/Jakarta")} onChange={(event) => setData({ ...data, notifications: { ...data.notifications, timezone: event.target.value } })} className={input}><option value="Asia/Jakarta">Asia/Jakarta (WIB)</option><option value="Asia/Makassar">Asia/Makassar (WITA)</option><option value="Asia/Jayapura">Asia/Jayapura (WIT)</option><option value="UTC">UTC</option></select></label>
+        {scheduleTimes.map(([key, label, defaultTime]) => <label key={key} className="text-sm text-slate-300">{label}<input type="time" step="900" value={String(data.notifications[key] ?? defaultTime).slice(0, 5)} onChange={(event) => setData({ ...data, notifications: { ...data.notifications, [key]: event.target.value } })} className={input}/></label>)}
       </div></section>
       <div className="flex items-center justify-between"><p role="status" className="text-sm text-emerald-300">{notice}</p><button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300 disabled:opacity-50"><Save size={16}/>{busy ? "Menyimpan…" : "Simpan pengaturan"}</button></div>
     </form>

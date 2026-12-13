@@ -1,6 +1,8 @@
 {
   "crons": [
     { "path": "/api/cron/recurring", "schedule": "0 1 * * *" },
-    { "path": "/api/cron/notifications", "schedule": "0 13 * * *" }
+    { "path": "/api/cron/notifications", "schedule": "0 13 * * *" },
+    { "path": "/api/cron/financial-content", "schedule": "0 17 * * *" },
+    { "path": "/api/cron/financial-content-notifications", "schedule": "*/15 * * * *" }
   ]
 }

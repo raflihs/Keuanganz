@@ -16,7 +16,47 @@ export async function sendTelegramMessage(chatId: number | string, text: string,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
   });
-  if (!response.ok) throw new Error(`Telegram API returned HTTP ${response.status}.`);
+  const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
+  if (!response.ok || result?.ok !== true) {
+    throw new Error(result?.description ?? `Telegram API returned HTTP ${response.status}.`);
+  }
+}
+
+export async function registerTelegramCommands() {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return false;
+  const commands = [
+    { command: "start", description: "Mulai dan lihat sambutan Finora" },
+    { command: "help", description: "Daftar perintah bot" },
+    { command: "tutorial", description: "Panduan dan contoh penggunaan" },
+    { command: "hubungkan", description: "Hubungkan akun Finora" },
+    { command: "wisdom", description: "Kata bijak keuangan hari ini" },
+    { command: "wisdomnext", description: "Tampilkan kata bijak berikutnya" },
+    { command: "tip", description: "Tips keuangan hari ini" },
+    { command: "challenge", description: "Tantangan menabung hari ini" },
+    { command: "favoritewisdom", description: "Lihat kata bijak favorit" },
+    { command: "saldo", description: "Lihat saldo rekening" },
+    { command: "hariini", description: "Ringkasan keuangan hari ini" },
+    { command: "mingguini", description: "Ringkasan keuangan minggu ini" },
+    { command: "bulanini", description: "Laporan keuangan bulan ini" },
+    { command: "budget", description: "Lihat penggunaan anggaran" },
+    { command: "target", description: "Lihat target tabungan" },
+    { command: "transaksi", description: "Lihat transaksi terbaru" },
+    { command: "cari", description: "Cari transaksi" },
+    { command: "catat", description: "Catat transaksi" },
+    { command: "batal", description: "Batalkan input transaksi" },
+    { command: "pengaturan", description: "Lihat konfigurasi bot" },
+  ];
+  const response = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commands, scope: { type: "all_private_chats" }, language_code: "id" }),
+  });
+  const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
+  if (!response.ok || result?.ok !== true) {
+    throw new Error(result?.description ?? `Telegram command registration returned HTTP ${response.status}.`);
+  }
+  return true;
 }
 
 export function formatMissingTransactionChoices(

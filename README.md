@@ -82,7 +82,7 @@ Migration Supabase memasang pembatas laju webhook berbasis basis data. Webhook m
 
 1. Impor repositori ke Vercel dan atur variabel yang tercantum di `.env.example` (jangan pernah mengekspos kunci service-role atau rahasia bot ke browser).
 2. Terapkan migration ke proyek Supabase produksi dan tambahkan URL callback autentikasi produksi.
-3. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC serta pengingat, tagihan, dan ringkasan Telegram pukul 13.00 UTC (20.00 WIB). Ringkasan harian dikirim untuk pengguna yang mengaktifkan preferensi tersebut di Pengaturan → Notifikasi.
+3. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC, pengingat/tagihan/ringkasan malam pukul 13.00 UTC, pembuatan konten pukul 17.00 UTC (00.00 WIB), dan pemeriksaan jadwal konten setiap 15 menit. Ringkasan harian dikirim untuk pengguna yang mengaktifkan preferensi tersebut di Pengaturan → Notifikasi.
 4. Daftarkan atau perbarui webhook Telegram agar menggunakan URL deployment dan rahasia yang telah diatur.
 5. Aktifkan Supabase Realtime untuk `transactions` (migration menambahkannya ke `supabase_realtime`).
 
@@ -154,7 +154,7 @@ Data keuangan per pengguna dilindungi dengan Supabase Row Level Security dan dip
 - **Jejak audit:** audit menyimpan perubahan transaksi, rekening, kategori, anggaran, target, transaksi berulang, tagihan, profil, preferensi, dan aturan otomatis. Penghapusan transaksi adalah penghapusan lunak dan transaksi dapat dipulihkan.
 - Analitik menampilkan tren pemasukan/pengeluaran dan rasio tabungan per bulan, stabilitas arus kas, serta kategori pengeluaran terbesar. Tren kekayaan bersih dan rasio utang belum tersedia karena liabilitas belum dicatat.
 
-Fitur berikut belum tersedia: Telegram Mini App, input suara/voice note, OCR struk, asisten LLM generatif, MFA/2FA di aplikasi, dan akses keuangan bersama berbasis peran.
+Fitur berikut belum tersedia: Telegram Mini App, input suara/voice note, OCR struk, MFA/2FA di aplikasi, dan akses keuangan bersama berbasis peran.
 
 ## Fitur yang memerlukan konfigurasi deployment
 
@@ -164,3 +164,6 @@ Fitur berikut belum tersedia: Telegram Mini App, input suara/voice note, OCR str
 - Sebelum memakai wawasan lanjutan, anomali, audit trail, dan aturan otomatis, terapkan migration `supabase/migrations/202612130001_advanced_financial_features.sql` ke Supabase. Untuk menyimpan riwayat Tanya Jawab Gemini, terapkan juga `supabase/migrations/202612130002_gemini_assistant_history.sql`.
 - Untuk asisten Gemini, buat kunci API di Google AI Studio, simpan sebagai `GEMINI_API_KEY` pada `.env.local` dan Vercel Environment Variables, lalu deploy ulang. Jika `GEMINI_MODEL` pernah diatur secara manual di Vercel, set ke model yang tersedia (default `gemini-3.5-flash-lite`) atau hapus agar default dipakai. Pastikan Gemini API aktif, key memiliki akses ke model yang dipilih, dan periksa kuota/billing bila ditolak. Jika kunci pernah dibagikan atau terekspos, cabut dan buat kunci baru sebelum digunakan.
 - Pengiriman pesan otomatis dan penggunaan bot memerlukan `TELEGRAM_BOT_TOKEN`, webhook yang terpasang, serta akun Telegram yang telah ditautkan.
+- Daily Financial Wisdom menampilkan kata bijak keuangan harian di dasbor; tombol rotasi mengambil konten tersimpan, sedangkan favorit dan riwayat tayangan disimpan per pengguna. Bot menyediakan `/wisdom`, `/wisdomnext`, `/tip`, `/challenge`, dan `/favoritewisdom` dengan tombol inline untuk favorit, rotasi, tips, serta berbagi. Daftar perintah menu Telegram disinkronkan otomatis oleh Cron harian.
+- Sebelum memakai Daily Financial Wisdom, terapkan migration `supabase/migrations/202612140001_daily_financial_wisdom.sql`. Gemini menghasilkan konten terstruktur sekali per tipe per tanggal melalui route server; konten divalidasi dan memakai fallback asli saat Gemini tidak tersedia. `GEMINI_API_KEY` tidak pernah dikirim ke browser.
+- Jadwal Vercel Cron membuat konten pukul 00.00 WIB dan memeriksa notifikasi setiap 15 menit. Pengguna dapat mengatur jenis notifikasi, jam (kelipatan 15 menit), dan zona waktu (Asia/Jakarta, Asia/Makassar, Asia/Jayapura, atau UTC) di Pengaturan. Pastikan paket Vercel mendukung Cron setiap 15 menit, `CRON_SECRET` tersedia, dan Telegram sudah ditautkan untuk menerima pesan.
