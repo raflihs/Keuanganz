@@ -13,6 +13,8 @@ type GeminiResponse = {
   candidates?: { content?: { parts?: { text?: string }[] } }[];
 };
 
+export const maxDuration = 60;
+
 export async function POST(request: Request) {
   const supabase = await createClient();
   if (!supabase) return NextResponse.json({ error: "Basis data belum dikonfigurasi." }, { status: 503 });
@@ -81,7 +83,7 @@ export async function POST(request: Request) {
           maxOutputTokens: 900,
         },
       }),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(55_000),
       cache: "no-store",
     });
     if (!response.ok) {
