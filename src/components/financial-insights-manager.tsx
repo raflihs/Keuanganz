@@ -294,7 +294,7 @@ export function FinancialInsightsManager() {
           </div>
         </form>
         {assistantError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{assistantError}</p>}
-        {answer && <div aria-live="polite" className="mt-3 max-h-80 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white/[0.03] p-4 text-sm leading-6 text-slate-300"><p className="mb-2 text-xs font-medium text-emerald-300">Jawaban Gemini</p>{answer.replace(/\*\*(.*?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+/gm, "• ")}</div>}
+        {answer && <div aria-live="polite" className="mt-3 whitespace-pre-wrap rounded-lg bg-white/[0.03] p-4 text-sm leading-6 text-slate-300"><p className="mb-2 text-xs font-medium text-emerald-300">Jawaban Gemini</p>{answer.replace(/\*\*(.*?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+/gm, "• ")}</div>}
         <p className="mt-3 text-[11px] text-slate-600">Asisten tidak mengubah data keuangan. Pemakaian dibatasi 10 pertanyaan per jam untuk setiap akun.</p>
       </article>
       <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
