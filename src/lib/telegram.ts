@@ -37,8 +37,9 @@ export function parseNaturalTransaction(text: string, accounts: { id: string; na
       : null;
   if (!type) return { error: "Sebutkan jenis transaksi: pemasukan atau pengeluaran." } as const;
 
-  const account = accounts.find((item) => lower.includes(item.name.toLowerCase()));
-  if (!account) return { error: `Rekening belum jelas. Tambahkan nama rekening, misalnya: ${accounts.map((item) => item.name).join(", ") || "buat rekening di website"}.` } as const;
+  const account = [...accounts]
+    .sort((left, right) => right.name.length - left.name.length)
+    .find((item) => lower.includes(item.name.toLowerCase()));
 
   const aliases: Record<string, string[]> = {
     makanan: ["makan", "kopi", "minum", "sarapan", "siang", "malam", "jajan"],
@@ -61,28 +62,26 @@ export function parseNaturalTransaction(text: string, accounts: { id: string; na
     lower.includes(item.name.toLowerCase()) ||
     (aliases[item.name.toLowerCase()] ?? []).some((alias) => lower.includes(alias))
   ));
-  if (!category) return { error: "Kategori belum jelas. Tambahkan nama kategori pada pesan, atau pilih kategori di website." } as const;
 
   const occurredAt = new Date();
   if (/\bkemarin\b/i.test(lower)) occurredAt.setDate(occurredAt.getDate() - 1);
-  const cleanDescription = text
+  let description = text
     .replace(amountMatch[0], "")
     .replace(/\/catat\b/gi, "")
-    .replace(/\b(pengeluaran|pemasukan|expense|income|kemarin|tadi|hari ini|pakai|dengan)\b/gi, "")
-    .replace(new RegExp(`\\b${account.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "")
-    .replace(new RegExp(`\\b${category.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/\b(pengeluaran|pemasukan|expense|income|kemarin|tadi|hari ini|pakai|dengan)\b/gi, "");
+  if (account) description = description.replace(new RegExp(`\\b${account.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "");
+  if (category) description = description.replace(new RegExp(`\\b${category.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), "");
+  const cleanDescription = description.replace(/\s+/g, " ").trim();
 
   return {
     data: {
       type,
       amount,
-      category_id: category.id,
-      account_id: account.id,
+      category_id: category?.id ?? null,
+      account_id: account?.id ?? null,
       transfer_account_id: null,
       occurred_at: occurredAt.toISOString(),
-      description: cleanDescription || category.name,
+      description: cleanDescription || category?.name || "",
       payment_method: null,
       notes: null,
     },

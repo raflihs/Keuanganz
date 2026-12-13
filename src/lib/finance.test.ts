@@ -74,6 +74,18 @@ describe("Telegram transaction parser", () => {
     });
   });
 
+  it("allows category and account to be selected after parsing the amount and type", () => {
+    const result = parseNaturalTransaction("Pengeluaran 25000", accounts, categories);
+
+    expect("data" in result && result.data).toMatchObject({
+      type: "expense",
+      amount: 25000,
+      account_id: null,
+      category_id: null,
+      description: "",
+    });
+  });
+
   it("asks for clarification when transaction type is ambiguous", () => {
     const result = parseNaturalTransaction("25000 Cash", accounts, categories);
     expect("error" in result).toBe(true);

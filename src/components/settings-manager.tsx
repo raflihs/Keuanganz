@@ -13,7 +13,7 @@ const toggles = [
   ["budget_alerts", "Peringatan batas anggaran"],
   ["large_expense_alerts", "Peringatan pengeluaran besar"],
   ["daily_reminder", "Pengingat pencatatan harian"],
-  ["nightly_summary", "Ringkasan keuangan malam"],
+  ["nightly_summary", "Ringkasan pemasukan dan pengeluaran harian (20.00 WIB)"],
   ["bill_reminders", "Pengingat tagihan"],
   ["goal_reached", "Target tabungan tercapai"],
 ] as const;

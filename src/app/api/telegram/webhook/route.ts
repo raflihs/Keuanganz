@@ -10,9 +10,108 @@ type TelegramUser = { id: number };
 type Message = { message_id: number; chat: { id: number; type: string }; from?: TelegramUser; text?: string };
 type CallbackQuery = { id: string; from: TelegramUser; data?: string; message?: Message };
 type TelegramUpdate = { update_id: number; message?: Message; callback_query?: CallbackQuery };
+type PendingTransactionData = {
+  type: "income" | "expense";
+  amount: number;
+  category_id: string | null;
+  account_id: string | null;
+  transfer_account_id: null;
+  occurred_at: string;
+  description: string;
+  payment_method: null;
+  notes: null;
+  _category_options?: string[];
+  _account_options?: string[];
+  _category_name?: string;
+  _account_name?: string;
+};
 
 async function reply(chatId: number, text: string, inlineKeyboard?: object[][]) {
   return sendTelegramMessage(chatId, text, inlineKeyboard ? { inline_keyboard: inlineKeyboard } : undefined);
+}
+
+function compactUuid(value: string) {
+  return Buffer.from(value.replaceAll("-", ""), "hex").toString("base64url");
+}
+
+function expandUuid(value: string) {
+  const hex = Buffer.from(value, "base64url").toString("hex");
+  if (!/^[0-9a-f]{32}$/i.test(hex)) return null;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function parsePendingTransaction(value: unknown): PendingTransactionData | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  if ((data.type !== "income" && data.type !== "expense") ||
+    typeof data.amount !== "number" ||
+    typeof data.occurred_at !== "string" ||
+    typeof data.description !== "string") return null;
+  return {
+    type: data.type,
+    amount: data.amount,
+    category_id: typeof data.category_id === "string" ? data.category_id : null,
+    account_id: typeof data.account_id === "string" ? data.account_id : null,
+    transfer_account_id: null,
+    occurred_at: data.occurred_at,
+    description: data.description,
+    payment_method: null,
+    notes: null,
+    ...(Array.isArray(data._category_options) ? { _category_options: data._category_options.filter((item): item is string => typeof item === "string") } : {}),
+    ...(Array.isArray(data._account_options) ? { _account_options: data._account_options.filter((item): item is string => typeof item === "string") } : {}),
+    ...(typeof data._category_name === "string" ? { _category_name: data._category_name } : {}),
+    ...(typeof data._account_name === "string" ? { _account_name: data._account_name } : {}),
+  };
+}
+
+async function promptForTransactionDetails(
+  admin: ReturnType<typeof createAdminClient>,
+  chatId: number,
+  userId: string,
+  pendingId: string,
+  data: PendingTransactionData,
+) {
+  const shortId = compactUuid(pendingId);
+  if (!data.category_id) {
+    const optionIds = data._category_options ?? [];
+    if (!optionIds.length) {
+      await reply(chatId, "Belum ada kategori yang sesuai untuk transaksi ini. Tambahkan kategori pemasukan atau pengeluaran di situs Finora terlebih dahulu.");
+      return;
+    }
+    const { data: categories, error } = await admin.from("categories").select("id,name").eq("user_id", userId).eq("type", data.type).in("id", optionIds).eq("is_active", true);
+    if (error) throw new Error(`Transaction category choices lookup failed: ${error.message}`);
+    const byId = new Map((categories ?? []).map((category) => [category.id, category.name]));
+    const choices = optionIds.map((id, index) => ({ id, index })).filter(({ id }) => byId.has(id)).slice(0, 100);
+    if (!choices.length) {
+      await reply(chatId, "Kategori yang tersedia tidak dapat dimuat. Periksa kategori di situs Finora lalu coba lagi.");
+      return;
+    }
+    const rows = choices.map(({ id, index }) => [{ text: byId.get(id)!, callback_data: `cat:${shortId}:${index}` }]);
+    await reply(chatId, `Pilih kategori ${data.type === "income" ? "pemasukan" : "pengeluaran"}:`, rows);
+    return;
+  }
+  if (!data.account_id) {
+    const optionIds = data._account_options ?? [];
+    if (!optionIds.length) {
+      await reply(chatId, "Belum ada rekening aktif. Tambahkan rekening di situs Finora terlebih dahulu.");
+      return;
+    }
+    const { data: accounts, error } = await admin.from("accounts").select("id,name").eq("user_id", userId).in("id", optionIds).eq("is_active", true);
+    if (error) throw new Error(`Transaction account choices lookup failed: ${error.message}`);
+    const byId = new Map((accounts ?? []).map((account) => [account.id, account.name]));
+    const choices = optionIds.map((id, index) => ({ id, index })).filter(({ id }) => byId.has(id)).slice(0, 100);
+    if (!choices.length) {
+      await reply(chatId, "Rekening aktif tidak dapat dimuat. Periksa rekening di situs Finora lalu coba lagi.");
+      return;
+    }
+    const rows = choices.map(({ id, index }) => [{ text: byId.get(id)!, callback_data: `acc:${shortId}:${index}` }]);
+    await reply(chatId, "Pilih rekening yang digunakan:", rows);
+    return;
+  }
+  await reply(chatId, `Konfirmasi transaksi:\n${data.type === "income" ? "Pemasukan" : "Pengeluaran"} Rp${data.amount.toLocaleString("id-ID")}\nKategori: ${data._category_name ?? "—"}\nRekening: ${data._account_name ?? "—"}\n${data.description}\n\nSimpan transaksi ini?`, [[
+    { text: "✅ Simpan transaksi", callback_data: `save:${pendingId}` },
+    { text: "❌ Batalkan", callback_data: `cancel:${pendingId}` },
+  ], [{ text: "✏️ Edit", callback_data: `edit:${pendingId}` }]]);
 }
 
 async function handleMessage(admin: ReturnType<typeof createAdminClient>, message: Message) {
@@ -34,7 +133,35 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   if (/^\/tutorial\b/i.test(text)) {
-    await reply(chatId, "TUTORIAL BOT FINORA\n\n1. HUBUNGKAN AKUN\nDi situs Finora, buka Pengaturan → Telegram, buat kode penghubung, lalu kirim /hubungkan KODE di chat pribadi ini. Kode berlaku 10 menit.\n\n2. CATAT TRANSAKSI\nKirim contoh berikut atau awali dengan /catat:\nPengeluaran 25000 Makanan Tunai makan siang\nPemasukan 500000 Gaji BCA\n\nGanti Tunai atau BCA dengan nama rekening Anda, dan gunakan nama kategori yang tersedia di akun. Rekening dan kategori dapat dikelola di situs. Nominal juga dapat ditulis seperti 25rb atau 1,5 juta.\n\nTanggal otomatis hari ini. Tambahkan kata kemarin untuk mencatat transaksi pada hari sebelumnya, misalnya: Pengeluaran 25rb Makanan Tunai kemarin makan siang.\n\nBot akan menampilkan ringkasan transaksi. Tekan Simpan transaksi untuk mencatat, Edit untuk mengubah, atau Batalkan untuk membatalkan. Gunakan /batal untuk membatalkan input yang masih menunggu.\n\n3. PERINTAH LAIN\n/saldo — lihat saldo rekening\n/hariini, /mingguini, /bulanini — lihat ringkasan keuangan\n/budget — lihat penggunaan anggaran\n/target — lihat target tabungan\n/transaksi — lihat transaksi terbaru\n/cari kata kunci — cari transaksi\n/pengaturan — lihat pengaturan bot\n/help — daftar perintah\n\nTransfer antar rekening dicatat melalui situs Finora; pencatatan bot saat ini mendukung pemasukan dan pengeluaran.");
+    await reply(chatId, [
+      "TUTORIAL BOT FINORA",
+      "",
+      "1. HUBUNGKAN AKUN",
+      "Di situs Finora, buka Pengaturan → Telegram, buat kode penghubung, lalu kirim /hubungkan KODE di chat pribadi ini. Kode berlaku 10 menit.",
+      "",
+      "2. CATAT TRANSAKSI",
+      "Kirim jenis transaksi dan nominal. Kategori atau rekening boleh tidak disebutkan; bot akan menampilkan pilihan yang tersedia di akun Anda.",
+      "Pengeluaran 25000",
+      "Pemasukan 500000",
+      "Pengeluaran 25000 Makanan",
+      "Pemasukan 500000 Gaji BCA",
+      "",
+      "Jika kategori atau rekening belum disebutkan, pilih dari tombol yang muncul. Contoh lengkap: Pengeluaran 25000 Makanan Tunai makan siang.",
+      "Nominal juga dapat ditulis seperti 25rb atau 1,5 juta. Tanggal otomatis hari ini; tambahkan kata kemarin untuk tanggal sebelumnya.",
+      "Periksa ringkasan transaksi lalu tekan Simpan transaksi, Edit, atau Batalkan. Gunakan /batal untuk membatalkan input yang menunggu.",
+      "",
+      "3. PERINTAH LAIN",
+      "/saldo — saldo rekening",
+      "/hariini, /mingguini, /bulanini — ringkasan keuangan",
+      "/budget — penggunaan anggaran",
+      "/target — target tabungan",
+      "/transaksi — transaksi terbaru",
+      "/cari kata kunci — cari transaksi",
+      "/pengaturan — preferensi bot",
+      "/help — daftar perintah",
+      "",
+      "Untuk menerima ringkasan pemasukan dan pengeluaran harian pukul 20.00 WIB, aktifkan preferensinya di situs: Pengaturan → Notifikasi. Transfer antar rekening dicatat melalui situs Finora.",
+    ].join("\n"));
     return;
   }
   if (/^\/hubungkan\b/i.test(text)) {
@@ -177,25 +304,29 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   if (accountError || categoryError) throw new Error(`Transaction options lookup failed: ${accountError?.message ?? categoryError?.message}`);
   const parsed = parseNaturalTransaction(text, accounts ?? [], categories ?? []);
   if ("error" in parsed) { await reply(chatId, typeof parsed.error === "string" ? parsed.error : "Transaksi belum cukup jelas. Mohon lengkapi nominal, kategori, dan rekening."); return; }
+  const selectedCategory = parsed.data.category_id ? categories?.find((category) => category.id === parsed.data.category_id) : undefined;
+  const selectedAccount = parsed.data.account_id ? accounts?.find((account) => account.id === parsed.data.account_id) : undefined;
+  const parsedData: PendingTransactionData = {
+    ...parsed.data,
+    _category_options: parsed.data.category_id ? [] : (categories ?? []).filter((category) => category.type === parsed.data.type).map((category) => category.id),
+    _account_options: parsed.data.account_id ? [] : (accounts ?? []).map((account) => account.id),
+    ...(selectedCategory ? { _category_name: selectedCategory.name } : {}),
+    ...(selectedAccount ? { _account_name: selectedAccount.name } : {}),
+  };
   const { data: awaitingEdit, error: awaitingError } = await admin.from("telegram_pending_transactions").select("id").eq("user_id", userId).eq("telegram_user_id", telegramUserId).eq("awaiting_edit", true).gt("expires_at", new Date().toISOString()).maybeSingle();
   if (awaitingError) throw new Error(`Pending edit lookup failed: ${awaitingError.message}`);
   if (awaitingEdit) {
-    const { error: editError } = await admin.from("telegram_pending_transactions").update({ transaction_data: parsed.data, awaiting_edit: false }).eq("id", awaitingEdit.id);
+    const { error: editError } = await admin.from("telegram_pending_transactions").update({ transaction_data: parsedData, awaiting_edit: false }).eq("id", awaitingEdit.id);
     if (editError) throw new Error(`Pending transaction edit failed: ${editError.message}`);
-    await reply(chatId, `Transaksi diperbarui:\n${parsed.data.type === "income" ? "Pemasukan" : "Pengeluaran"} Rp${parsed.data.amount.toLocaleString("id-ID")}\n${parsed.data.description}\n\nSimpan perubahan ini?`, [[
-      { text: "✅ Simpan transaksi", callback_data: `save:${awaitingEdit.id}` },
-      { text: "❌ Batalkan", callback_data: `cancel:${awaitingEdit.id}` },
-    ]]);
+    await reply(chatId, "Detail transaksi diperbarui.");
+    await promptForTransactionDetails(admin, chatId, userId, awaitingEdit.id, parsedData);
     return;
   }
   const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").insert({
-    user_id: userId, telegram_user_id: telegramUserId, transaction_data: parsed.data,
+    user_id: userId, telegram_user_id: telegramUserId, transaction_data: parsedData,
   }).select("id").single();
   if (pendingError) throw new Error(`Pending transaction creation failed: ${pendingError.message}`);
-  await reply(chatId, `Konfirmasi transaksi:\n${parsed.data.type === "income" ? "Pemasukan" : "Pengeluaran"} Rp${parsed.data.amount.toLocaleString("id-ID")}\n${parsed.data.description}\n\nSimpan transaksi ini?`, [[
-    { text: "✅ Simpan transaksi", callback_data: `save:${pending.id}` },
-    { text: "❌ Batalkan", callback_data: `cancel:${pending.id}` },
-  ], [{ text: "✏️ Edit", callback_data: `edit:${pending.id}` }]]);
+  await promptForTransactionDetails(admin, chatId, userId, pending.id, parsedData);
 }
 
 async function handleCallback(admin: ReturnType<typeof createAdminClient>, callback: CallbackQuery, updateId: number) {
@@ -209,6 +340,86 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   if (!connection) { await reply(chatId, "Akun Telegram belum terhubung."); return; }
 
   const [action, id] = data.split(":");
+  if ((action === "cat" || action === "acc") && id) {
+    const pendingId = expandUuid(id);
+    const index = Number(data.split(":")[2]);
+    if (!pendingId || !Number.isInteger(index) || index < 0) {
+      await reply(chatId, "Pilihan tidak valid. Kirim ulang detail transaksi.");
+      return;
+    }
+    const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions")
+      .select("transaction_data")
+      .eq("id", pendingId)
+      .eq("user_id", connection.user_id)
+      .eq("telegram_user_id", telegramUserId)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle();
+    if (pendingError) throw new Error(`Pending transaction lookup failed: ${pendingError.message}`);
+    const transactionData = parsePendingTransaction(pending?.transaction_data);
+    if (!transactionData) {
+      await reply(chatId, "Transaksi tidak ditemukan atau konfirmasinya kedaluwarsa. Kirim ulang transaksi untuk memulai lagi.");
+      return;
+    }
+
+    let updatedData: PendingTransactionData;
+    if (action === "cat") {
+      const selectedCategoryId = transactionData._category_options?.[index];
+      if (!selectedCategoryId) {
+        await reply(chatId, "Pilihan kategori tidak valid atau sudah kedaluwarsa. Kirim ulang transaksi untuk memulai lagi.");
+        return;
+      }
+      const { data: category, error: categoryError } = await admin.from("categories")
+        .select("id,name")
+        .eq("id", selectedCategoryId)
+        .eq("user_id", connection.user_id)
+        .eq("type", transactionData.type)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (categoryError) throw new Error(`Selected transaction category lookup failed: ${categoryError.message}`);
+      if (!category) {
+        await reply(chatId, "Kategori tersebut sudah tidak tersedia. Kirim ulang transaksi dan pilih kategori lain.");
+        return;
+      }
+      const remainingData = { ...transactionData };
+      delete remainingData._category_options;
+      updatedData = {
+        ...remainingData,
+        category_id: category.id,
+        _category_name: category.name,
+        description: transactionData.description || category.name,
+      };
+    } else {
+      const selectedAccountId = transactionData._account_options?.[index];
+      if (!selectedAccountId) {
+        await reply(chatId, "Pilihan rekening tidak valid atau sudah kedaluwarsa. Kirim ulang transaksi untuk memulai lagi.");
+        return;
+      }
+      const { data: account, error: accountError } = await admin.from("accounts")
+        .select("id,name")
+        .eq("id", selectedAccountId)
+        .eq("user_id", connection.user_id)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (accountError) throw new Error(`Selected transaction account lookup failed: ${accountError.message}`);
+      if (!account) {
+        await reply(chatId, "Rekening tersebut sudah tidak tersedia. Kirim ulang transaksi dan pilih rekening lain.");
+        return;
+      }
+      const remainingData = { ...transactionData };
+      delete remainingData._account_options;
+      updatedData = { ...remainingData, account_id: account.id, _account_name: account.name };
+    }
+
+    const { error: updateError } = await admin.from("telegram_pending_transactions")
+      .update({ transaction_data: updatedData })
+      .eq("id", pendingId)
+      .eq("user_id", connection.user_id)
+      .eq("telegram_user_id", telegramUserId);
+    if (updateError) throw new Error(`Pending transaction update failed: ${updateError.message}`);
+    await promptForTransactionDetails(admin, chatId, connection.user_id, pendingId, updatedData);
+    return;
+  }
+
   if (action === "save" && id) {
     const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").select("transaction_data").eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId).gt("expires_at", new Date().toISOString()).maybeSingle();
     if (pendingError) throw new Error(`Pending transaction lookup failed: ${pendingError.message}`);

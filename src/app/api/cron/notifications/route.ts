@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const expense = (transactions ?? []).filter((item) => item.type === "expense").reduce((sum, item) => sum + Number(item.amount), 0);
     const messages: string[] = [];
     if (setting.daily_reminder && transactions?.length === 0) messages.push("📝 Pengingat: belum ada transaksi yang dicatat hari ini.");
-    if (setting.nightly_summary) messages.push(`📊 Ringkasan hari ini\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nNet cash flow: Rp${(income - expense).toLocaleString("id-ID")}`);
+    if (setting.nightly_summary) messages.push(`📊 Ringkasan keuangan hari ini\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
     if (setting.bill_reminders && userBills.length) messages.push(`🔔 Tagihan jatuh tempo besok\n${userBills.map((bill) => `${bill.name}: Rp${Number(bill.amount).toLocaleString("id-ID")}`).join("\n")}`);
     for (const message of messages) {
       try { await sendTelegramMessage(connection.telegram_chat_id, message); sent++; }

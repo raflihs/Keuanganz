@@ -68,7 +68,9 @@ Tanpa variabel lingkungan Supabase, dasbor menampilkan pemberitahuan konfigurasi
 
    Jika mengganti domain atau rahasia, perbarui variabel Vercel, deploy ulang, lalu jalankan perintah webhook tersebut kembali.
 5. Di situs, buka Pengaturan → Telegram lalu buat kode penghubung sekali pakai. Mulai chat pribadi dengan bot dan kirim `/hubungkan KODE` dalam 10 menit. Pastikan balasan bot menyatakan akun berhasil dihubungkan.
-6. Coba `/saldo`, lalu kirim contoh transaksi seperti `Pengeluaran 15000 Makanan Tunai`. Bot akan meminta konfirmasi sebelum mencatat transaksi.
+6. Coba `/saldo`, lalu kirim `Pengeluaran 25000` atau `Pemasukan 500000`. Jika kategori atau rekening tidak disebut, bot akan menampilkan tombol pilihan berdasarkan kategori dan rekening aktif di akun Anda. Anda juga dapat menyertakan nama kategori/rekening, misalnya `Pengeluaran 25000 Makanan Tunai makan siang`. Bot meminta konfirmasi sebelum mencatat transaksi.
+
+Untuk ringkasan otomatis pemasukan dan pengeluaran hari itu pada pukul 20.00 WIB, aktifkan **Ringkasan pemasukan dan pengeluaran harian (20.00 WIB)** di situs melalui Pengaturan → Preferensi notifikasi. Jadwal Vercel Cron untuk notifikasi berada pada pukul 13.00 UTC (20.00 WIB).
 
 Bot hanya dapat membaca data keuangan setelah ID pengguna Telegram ditautkan. Transaksi dengan bahasa alami harus dikonfirmasi sebelum dicatat. ID pembaruan Telegram dan kunci idempotensi transaksi mencegah pencatatan ganda.
 
@@ -78,7 +80,7 @@ Migration Supabase memasang pembatas laju webhook berbasis basis data. Webhook m
 
 1. Impor repositori ke Vercel dan atur variabel yang tercantum di `.env.example` (jangan pernah mengekspos kunci service-role atau rahasia bot ke browser).
 2. Terapkan migration ke proyek Supabase produksi dan tambahkan URL callback autentikasi produksi.
-3. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC serta pengingat dan ringkasan Telegram pukul 15.00 UTC (22.00 WIB).
+3. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC serta pengingat, tagihan, dan ringkasan Telegram pukul 13.00 UTC (20.00 WIB). Ringkasan harian dikirim untuk pengguna yang mengaktifkan preferensi tersebut di Pengaturan → Notifikasi.
 4. Daftarkan atau perbarui webhook Telegram agar menggunakan URL deployment dan rahasia yang telah diatur.
 5. Aktifkan Supabase Realtime untuk `transactions` (migration menambahkannya ke `supabase_realtime`).
 
