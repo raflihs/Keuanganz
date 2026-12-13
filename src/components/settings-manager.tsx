@@ -16,6 +16,7 @@ const toggles = [
   ["nightly_summary", "Ringkasan pemasukan dan pengeluaran harian (20.00 WIB)"],
   ["bill_reminders", "Pengingat tagihan"],
   ["goal_reached", "Target tabungan tercapai"],
+  ["anomaly_alerts", "Peringatan transaksi tidak biasa"],
 ] as const;
 const input = "mt-1.5 w-full rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm outline-none focus:border-emerald-400/50";
 

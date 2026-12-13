@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  ArrowLeftRight, Bot, CalendarDays, ChartNoAxesCombined, CircleDollarSign,
+  Activity, ArrowLeftRight, Bot, CalendarDays, ChartNoAxesCombined, CircleDollarSign,
   LayoutDashboard, Menu, Settings, Tag, Target, Wallet, X,
 } from "lucide-react";
 import { useState } from "react";
@@ -23,6 +23,7 @@ const groups = [
   { title: "ANALISIS", links: [
     { href: "/reports", label: "Laporan", icon: ChartNoAxesCombined },
     { href: "/calendar", label: "Kalender Keuangan", icon: CalendarDays },
+    { href: "/insights", label: "Wawasan Keuangan", icon: Activity },
   ]},
 ];
 

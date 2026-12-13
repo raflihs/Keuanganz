@@ -15,6 +15,7 @@ const settingsSchema = z.object({
   nightly_summary: z.boolean().optional(),
   bill_reminders: z.boolean().optional(),
   goal_reached: z.boolean().optional(),
+  anomaly_alerts: z.boolean().optional(),
 });
 
 export async function GET() {
@@ -24,7 +25,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Sesi tidak valid. Silakan masuk kembali." }, { status: 401 });
   const [{ data: profile, error: profileError }, { data: notifications, error: notificationsError }, { data: telegram, error: telegramError }] = await Promise.all([
     supabase.from("profiles").select("full_name,currency,timezone,appearance").eq("user_id", user.id).maybeSingle(),
-    supabase.from("notification_preferences").select("transaction_recorded,budget_alerts,large_expense_alerts,large_expense_threshold,daily_reminder,nightly_summary,bill_reminders,goal_reached").eq("user_id", user.id).maybeSingle(),
+    supabase.from("notification_preferences").select("transaction_recorded,budget_alerts,large_expense_alerts,large_expense_threshold,daily_reminder,nightly_summary,bill_reminders,goal_reached,anomaly_alerts").eq("user_id", user.id).maybeSingle(),
     supabase.from("telegram_connections").select("telegram_user_id,linked_at").eq("user_id", user.id).maybeSingle(),
   ]);
   if (profileError || notificationsError || telegramError) return NextResponse.json({ error: profileError?.message ?? notificationsError?.message ?? telegramError?.message }, { status: 500 });

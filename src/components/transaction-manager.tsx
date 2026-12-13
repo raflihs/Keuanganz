@@ -4,13 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSearchParams } from "next/navigation";
-import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { transactionSchema, type TransactionInput } from "@/lib/schemas";
 import { formatIDR } from "@/lib/finance";
 
 type Account = { id: string; name: string };
 type Category = { id: string; name: string; type: string };
-type Transaction = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; occurred_at: string; account_id: string; category_id: string | null; transfer_account_id: string | null; payment_method: string | null; notes: string | null; category: { name: string } | null; account: { name: string } | null; tags?: { tag: { name: string } | null }[] };
+type Transaction = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; occurred_at: string; status: "active" | "void"; account_id: string; category_id: string | null; transfer_account_id: string | null; payment_method: string | null; notes: string | null; category: { name: string } | null; account: { name: string } | null; tags?: { tag: { name: string } | null }[] };
 type Payload = { transactions: Transaction[]; accounts: Account[]; categories: Category[]; count: number; pageSize: number };
 
 const fieldClass = "mt-1.5 w-full rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-200 outline-none focus:border-emerald-400/50";
@@ -27,6 +27,7 @@ export function TransactionManager() {
   const [payload, setPayload] = useState<Payload>({ transactions: [], accounts: [], categories: [], count: 0, pageSize: 20 });
   const [open, setOpen] = useState(searchParams.get("new") === "1");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [showDeleted, setShowDeleted] = useState(false);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [sort, setSort] = useState("newest");
@@ -47,7 +48,7 @@ export function TransactionManager() {
   const occurredAt = useWatch({ control: form.control, name: "occurred_at" });
 
   const refresh = useCallback(async () => {
-    const params = new URLSearchParams({ page: String(page), sort });
+    const params = new URLSearchParams({ page: String(page), sort, status: showDeleted ? "void" : "active" });
     if (query.trim()) params.set("search", query.trim());
     if (typeFilter !== "all") params.set("type", typeFilter);
     if (accountFilter) params.set("account", accountFilter);
@@ -59,11 +60,11 @@ export function TransactionManager() {
     if (!response.ok) throw new Error(result.error ?? "Transaksi tidak dapat dimuat.");
     setPayload(result);
     if (!form.getValues("account_id") && result.accounts.length) form.setValue("account_id", result.accounts[0].id);
-  }, [form, page, query, sort, typeFilter, accountFilter, categoryFilter, dateFrom, dateTo]);
+  }, [form, page, query, sort, typeFilter, accountFilter, categoryFilter, dateFrom, dateTo, showDeleted]);
 
   useEffect(() => {
     let active = true;
-    const params = new URLSearchParams({ page: String(page), sort });
+    const params = new URLSearchParams({ page: String(page), sort, status: showDeleted ? "void" : "active" });
     if (query.trim()) params.set("search", query.trim());
     if (typeFilter !== "all") params.set("type", typeFilter);
     if (accountFilter) params.set("account", accountFilter);
@@ -79,7 +80,7 @@ export function TransactionManager() {
       }
     }).catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Transaksi tidak dapat dimuat."); });
     return () => { active = false; };
-  }, [form, page, query, sort, typeFilter, accountFilter, categoryFilter, dateFrom, dateTo]);
+  }, [form, page, query, sort, typeFilter, accountFilter, categoryFilter, dateFrom, dateTo, showDeleted]);
   useEffect(() => {
     const listener = () => { refresh().catch((reason) => setError(reason.message)); };
     window.addEventListener("finora:transactions-changed", listener);
@@ -90,8 +91,16 @@ export function TransactionManager() {
     setError(""); setBusy(true);
     try {
       const tags = tagsInput.split(",").map((tag) => tag.trim()).filter(Boolean);
-      const response = await fetch(editingId ? `/api/transactions/${editingId}` : "/api/transactions", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, ...(tags.length ? { tags } : {}) }) });
-      const result = await response.json();
+      const requestBody = { ...values, ...(tags.length ? { tags } : {}) };
+      let response = await fetch(editingId ? `/api/transactions/${editingId}` : "/api/transactions", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(requestBody) });
+      let result = await response.json();
+      if (!editingId && response.status === 409 && result.code === "possible_duplicate") {
+        const similar = result.similar as { description?: string; amount?: number } | undefined;
+        const detail = similar ? `\n\nMirip dengan: ${similar.description ?? "transaksi sebelumnya"} · ${formatIDR(Number(similar.amount ?? 0))}` : "";
+        if (!window.confirm(`${result.error ?? "Transaksi ini mirip dengan transaksi sebelumnya."}${detail}\n\nTetap simpan transaksi ini?`)) return;
+        response = await fetch("/api/transactions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...requestBody, confirm_possible_duplicate: true }) });
+        result = await response.json();
+      }
       if (!response.ok) throw new Error(result.error ?? "Transaksi tidak dapat disimpan.");
       if (result.warning) setError(result.warning);
       setTagsInput("");
@@ -106,6 +115,13 @@ export function TransactionManager() {
     const response = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
     const result = await response.json();
     if (!response.ok) { setError(result.error ?? "Transaksi tidak dapat dihapus."); return; }
+    await refresh();
+  }
+
+  async function restore(id: string) {
+    const response = await fetch(`/api/transactions/${id}`, { method: "POST" });
+    const result = await response.json();
+    if (!response.ok) { setError(result.error ?? "Transaksi tidak dapat dipulihkan."); return; }
     await refresh();
   }
 
@@ -127,7 +143,7 @@ export function TransactionManager() {
   return <div className="space-y-5">
     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div><p className="mb-1 text-sm text-slate-500">Ringkasan / Transaksi</p><h1 className="text-2xl font-semibold">Transaksi</h1><p className="mt-1 text-sm text-slate-400">Catat dan tinjau aktivitas keuangan Anda.</p></div>
-      <button onClick={() => { setEditingId(null); setTagsInput(""); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>
+      <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
     </div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-sm text-rose-300">{error}</p>}
     <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:flex-wrap">
@@ -145,7 +161,7 @@ export function TransactionManager() {
         <div><p className="text-sm font-medium text-slate-200">{item.description}</p><p className={`mt-1 text-xs ${item.type === "income" ? "text-emerald-300" : item.type === "expense" ? "text-rose-300" : "text-sky-300"}`}>{transactionTypes[item.type]} · {formatIDR(item.amount)}{item.tags?.map(({ tag }) => tag?.name).filter(Boolean).map((tag) => ` · #${tag}`)}</p></div>
         <p className="text-xs text-slate-400 md:text-sm">{item.category?.name ?? "—"}</p><p className="text-xs text-slate-400 md:text-sm">{item.account?.name ?? "—"}</p>
         <p className="text-xs text-slate-500">{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(item.occurred_at))}</p>
-        <div className="flex gap-1 justify-self-start md:justify-self-end"><button title="Ubah transaksi" onClick={() => edit(item)} className="rounded-md p-2 text-slate-500 hover:bg-emerald-400/10 hover:text-emerald-300"><Pencil size={14}/></button><button title="Hapus transaksi" onClick={() => remove(item.id)} className="rounded-md p-2 text-slate-500 hover:bg-rose-400/10 hover:text-rose-300"><Trash2 size={15}/></button></div>
+        <div className="flex gap-1 justify-self-start md:justify-self-end">{showDeleted ? <button title="Pulihkan transaksi" onClick={() => void restore(item.id)} className="rounded-md p-2 text-slate-500 hover:bg-emerald-400/10 hover:text-emerald-300"><RefreshCw size={14}/></button> : <><button title="Ubah transaksi" onClick={() => edit(item)} className="rounded-md p-2 text-slate-500 hover:bg-emerald-400/10 hover:text-emerald-300"><Pencil size={14}/></button><button title="Hapus transaksi" onClick={() => remove(item.id)} className="rounded-md p-2 text-slate-500 hover:bg-rose-400/10 hover:text-rose-300"><Trash2 size={15}/></button></>}</div>
       </div>) : <div className="grid min-h-48 place-items-center px-5 text-center"><div><p className="text-sm text-slate-300">{query || typeFilter !== "all" || accountFilter || categoryFilter || dateFrom || dateTo ? "Transaksi tidak ditemukan" : "Belum ada transaksi"}</p><p className="mt-1 text-xs text-slate-500">Riwayat transaksi Anda akan muncul di sini.</p></div></div>}
     </div>
     <div className="flex items-center justify-between text-xs text-slate-500"><span>{payload.count ? `Halaman ${page} dari ${totalPages} · ${payload.count} transaksi` : "Tidak ada hasil"}</span><div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="rounded-md border border-white/10 px-3 py-2 text-slate-300 disabled:opacity-40">Sebelumnya</button><button disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)} className="rounded-md border border-white/10 px-3 py-2 text-slate-300 disabled:opacity-40">Berikutnya</button></div></div>

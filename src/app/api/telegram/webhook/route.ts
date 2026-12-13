@@ -5,6 +5,7 @@ import { hashLinkCode, parseNaturalTransaction, sendTelegramMessage } from "@/li
 import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
 import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
+import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
 
 type TelegramUser = { id: number };
 type Message = { message_id: number; chat: { id: number; type: string }; from?: TelegramUser; text?: string };
@@ -339,7 +340,36 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   if (error) throw new Error(`Telegram callback authorization failed: ${error.message}`);
   if (!connection) { await reply(chatId, "Akun Telegram belum terhubung."); return; }
 
-  const [action, id] = data.split(":");
+  const [action, id, subjectId] = data.split(":");
+  if (action === "anom" && id && subjectId && (id === "ignore" || id === "confirm")) {
+    const { data: updated, error: anomalyError } = await admin.from("financial_anomalies")
+      .update({ status: id === "ignore" ? "ignored" : "confirmed", resolved_at: new Date().toISOString() })
+      .eq("id", subjectId)
+      .eq("user_id", connection.user_id)
+      .eq("status", "open")
+      .select("id")
+      .maybeSingle();
+    if (anomalyError) throw new Error(`Telegram anomaly review failed: ${anomalyError.message}`);
+    await reply(chatId, updated ? "Status anomali diperbarui." : "Anomali tidak ditemukan atau sudah ditinjau.");
+    return;
+  }
+  if (action === "undo" && id) {
+    const { data: transaction, error: undoError } = await admin.from("transactions")
+      .update({ status: "void" })
+      .eq("id", id)
+      .eq("user_id", connection.user_id)
+      .eq("status", "active")
+      .select("id")
+      .maybeSingle();
+    if (undoError) throw new Error(`Telegram transaction undo failed: ${undoError.message}`);
+    const { error: contributionError } = await admin.from("savings_contributions")
+      .delete()
+      .eq("user_id", connection.user_id)
+      .eq("source_transaction_id", id);
+    if (contributionError) throw new Error(`Telegram automation reversal failed: ${contributionError.message}`);
+    await reply(chatId, transaction ? "Transaksi diurungkan dan dikeluarkan dari laporan." : "Transaksi tidak ditemukan atau sudah tidak aktif.");
+    return;
+  }
   if ((action === "cat" || action === "acc") && id) {
     const pendingId = expandUuid(id);
     const index = Number(data.split(":")[2]);
@@ -420,20 +450,48 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
     return;
   }
 
-  if (action === "save" && id) {
+  if ((action === "save" || action === "force") && id) {
     const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").select("transaction_data").eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId).gt("expires_at", new Date().toISOString()).maybeSingle();
     if (pendingError) throw new Error(`Pending transaction lookup failed: ${pendingError.message}`);
     if (!pending) { await reply(chatId, "Transaksi tidak ditemukan atau konfirmasinya kedaluwarsa."); return; }
     const parsedTransaction = transactionSchema.safeParse(pending.transaction_data);
     if (!parsedTransaction.success) throw new Error("Pending Telegram transaction failed validation.");
-    const { error: insertError } = await admin.from("transactions").insert({
+    if (action === "save") {
+      const duplicate = await findPotentialDuplicate(admin, connection.user_id, {
+        type: parsedTransaction.data.type,
+        amount: parsedTransaction.data.amount,
+        account_id: parsedTransaction.data.account_id,
+        transfer_account_id: parsedTransaction.data.transfer_account_id ?? null,
+        category_id: parsedTransaction.data.category_id ?? null,
+        occurred_at: parsedTransaction.data.occurred_at,
+      });
+      if (duplicate) {
+        await reply(chatId, `⚠️ Transaksi ini mirip dengan transaksi aktif sebelumnya:\n${duplicate.description} · Rp${Number(duplicate.amount).toLocaleString("id-ID")}\n\nTetap simpan?`, [[
+          { text: "Tetap simpan", callback_data: `force:${id}` },
+          { text: "Batalkan", callback_data: `cancel:${id}` },
+        ]]);
+        return;
+      }
+    }
+    const { data: inserted, error: insertError } = await admin.from("transactions").insert({
       ...parsedTransaction.data, user_id: connection.user_id, source: "telegram", idempotency_key: `telegram:${updateId}`,
-    });
+    }).select("id").maybeSingle();
     if (insertError && insertError.code !== "23505") throw new Error(`Telegram transaction insert failed: ${insertError.message}`);
-    if (!insertError) await sendTransactionNotifications(admin, connection.user_id, parsedTransaction.data, false);
+    if (!insertError && inserted) {
+      try {
+        await inspectNewTransaction(admin, connection.user_id, inserted.id);
+      } catch (anomalyError) {
+        console.error("Transaksi Telegram tersimpan, tetapi deteksi anomali gagal:", anomalyError);
+      }
+      await sendTransactionNotifications(admin, connection.user_id, parsedTransaction.data, false);
+    }
     const { error: deleteError } = await admin.from("telegram_pending_transactions").delete().eq("id", id);
     if (deleteError) throw new Error(`Pending transaction cleanup failed: ${deleteError.message}`);
-    await reply(chatId, "✅ Transaksi berhasil dicatat.");
+    if (inserted) {
+      await reply(chatId, "✅ Transaksi berhasil dicatat.", [[{ text: "↩️ Urungkan transaksi", callback_data: `undo:${inserted.id}` }]]);
+    } else {
+      await reply(chatId, "Transaksi ini sudah pernah dicatat.");
+    }
   } else if (action === "cancel" && id) {
     const { error: deleteError } = await admin.from("telegram_pending_transactions").delete().eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId);
     if (deleteError) throw new Error(`Pending transaction cancellation failed: ${deleteError.message}`);

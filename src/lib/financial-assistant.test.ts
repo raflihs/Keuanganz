@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { buildFinancialAssistantContext } from "@/lib/financial-assistant";
+import type { FinancialInsightInput } from "@/lib/advanced-finance";
+
+const input: FinancialInsightInput = {
+  currentBalance: 2_000_000,
+  transactions: [{
+    id: "transaction-id",
+    type: "expense",
+    amount: 50_000,
+    occurred_at: "2026-12-10T12:00:00.000Z",
+    account_id: "account-id",
+    category_id: "food-id",
+    category_name: "Makanan",
+    description: "Private transaction description",
+  }],
+  recurring: [],
+  budgets: [{ amount: 500_000, category_id: "food-id", period_start: "2026-12-01", period_end: "2026-12-31" }],
+  goals: [{ id: "goal-id", name: "Dana Darurat", target_amount: 1_000_000, current_amount: 200_000, status: "active" }],
+  contributions: [],
+};
+
+describe("buildFinancialAssistantContext", () => {
+  it("sends aggregate financial facts while omitting raw transaction and account identifiers", () => {
+    const context = buildFinancialAssistantContext(input, new Date("2026-12-13T04:00:00.000Z"));
+    const serialized = JSON.stringify(context);
+
+    expect(context.current_total_balance_idr).toBe(2_000_000);
+    expect(context.active_budgets[0]).toMatchObject({
+      category: "Makanan",
+      limit_idr: 500_000,
+      spent_idr: 50_000,
+    });
+    expect(serialized).not.toContain("Private transaction description");
+    expect(serialized).not.toContain("account-id");
+    expect(serialized).not.toContain("transaction-id");
+  });
+});

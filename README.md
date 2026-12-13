@@ -23,6 +23,8 @@ Finora adalah aplikasi Next.js App Router untuk mengelola keuangan pribadi. Apli
 
 Tanpa variabel lingkungan Supabase, dasbor menampilkan pemberitahuan konfigurasi dan tidak mengarang data keuangan.
 
+Asisten Gemini memerlukan `GEMINI_API_KEY` dari Google AI Studio. Simpan hanya sebagai rahasia server di `.env.local` dan Vercel Environment Variables—jangan gunakan awalan `NEXT_PUBLIC_` atau commit nilainya. Asisten mengirim pertanyaan, angka finansial agregat, serta nama kategori dan target tabungan ke Gemini; ID akun/pengguna serta deskripsi dan catatan transaksi mentah tidak dikirim. Fitur membatasi setiap akun hingga 10 pertanyaan per jam melalui database.
+
 ## Penyiapan bot Telegram
 
 1. Di Telegram, buka **@BotFather**, kirim `/newbot`, ikuti petunjuk nama dan username, lalu salin token bot. Simpan token sebagai `TELEGRAM_BOT_TOKEN` di `.env.local` dan di variabel lingkungan Vercel. Jangan kirim token ke chat atau commit ke repositori.
@@ -91,8 +93,74 @@ Migration Supabase memasang pembatas laju webhook berbasis basis data. Webhook m
 - `npm run lint` menjalankan ESLint.
 - `npm run build` membuat build produksi.
 
-## Fitur yang tersedia
+## Fitur website
 
-Aplikasi mencakup autentikasi, pengelolaan rekening dan kategori, CRUD/pembatalan transaksi, saldo dan transfer, anggaran bulanan dengan peringatan 80%/100%, target tabungan dan riwayat setoran, laporan keuangan dengan ekspor CSV/XLSX/PDF, jadwal transaksi berulang, tampilan kalender, preferensi profil/notifikasi, serta perintah dan konfirmasi transaksi Telegram untuk akun tertaut.
+### Akun dan dasbor
 
-Pemulihan akun menggunakan email Supabase Auth. Pembuatan transaksi terjadwal dan pengiriman pengingat, ringkasan harian, serta pemberitahuan tagihan melalui Telegram memerlukan endpoint Vercel Cron dan `CRON_SECRET`. Pengiriman Telegram otomatis juga memerlukan `TELEGRAM_BOT_TOKEN` dan akun yang telah ditautkan.
+- Daftar, masuk, keluar, serta pemulihan kata sandi melalui Supabase Auth.
+- Dasbor menampilkan saldo seluruh rekening, total pemasukan dan pengeluaran berdasarkan periode, total tabungan, serta rasio tabungan.
+- Grafik arus kas enam bulan terakhir, transaksi terbaru, ringkasan anggaran, dan progres target tabungan.
+- Filter periode dasbor: hari ini, 7 hari terakhir, bulan ini, bulan lalu, dan tahun ini.
+
+### Transaksi dan rekening
+
+- Tambah, ubah, dan hapus transaksi pemasukan, pengeluaran, atau transfer.
+- Transaksi yang dihapus dapat dilihat dan dipulihkan dari halaman Transaksi.
+- Form transaksi mendukung nominal Rupiah, kategori, rekening, tanggal, metode pembayaran, keterangan, catatan, dan tag.
+- Cari berdasarkan keterangan, filter menurut jenis transaksi/rekening/kategori/rentang tanggal, urutkan terbaru atau terlama, dan jelajahi hasil dengan pagination.
+- Saat pencatatan baru, aplikasi meminta konfirmasi jika menemukan transaksi dengan jenis, nominal, rekening, kategori, dan waktu yang mirip.
+- Transfer antar rekening dicatat sebagai transfer, bukan pemasukan atau pengeluaran.
+- Kelola rekening tunai, bank, dompet digital, atau jenis khusus. Setiap rekening menyimpan saldo awal dan menampilkan saldo terkini; rekening yang sudah memiliki transaksi tidak dapat dihapus.
+- Kelola kategori pemasukan dan pengeluaran bawaan serta kategori khusus. Kategori bawaan tidak dapat diubah atau dihapus.
+
+### Anggaran dan target tabungan
+
+- Buat anggaran untuk seluruh pengeluaran atau kategori tertentu, dengan nominal batas serta tanggal mulai dan akhir.
+- Pantau nominal terpakai, sisa batas, dan progres anggaran; tampilan menandai penggunaan 80% dan batas 100%.
+- Buat target tabungan dengan nominal dan tenggat opsional, catat setoran, serta pantau progres dan setoran terbaru.
+
+### Laporan dan kalender
+
+- Lihat laporan untuk hari ini, minggu ini, bulan ini, bulan lalu, tahun ini, atau rentang tanggal pilihan.
+- Analisis total pemasukan, pengeluaran, dan arus kas; grafik harian, rincian pemasukan/pengeluaran per kategori, serta perbandingan dengan bulan kalender sebelumnya.
+- Unduh data laporan sebagai CSV, Excel, atau PDF.
+- Kalender keuangan menampilkan pemasukan dan pengeluaran per hari serta daftar transaksi bulanan.
+
+### Transaksi berulang
+
+- Jadwalkan pemasukan atau pengeluaran berulang secara mingguan, bulanan, atau tahunan.
+- Aktifkan atau jeda jadwal; transaksi yang jatuh tempo dibuat otomatis oleh endpoint Vercel Cron harian.
+
+### Pengaturan dan integrasi Telegram
+
+- Atur nama profil, mata uang, zona waktu, dan tampilan gelap/terang.
+- Atur preferensi notifikasi, termasuk ambang pengeluaran besar, peringatan anggaran, pengingat pencatatan harian, ringkasan harian, tagihan, target tabungan, dan deteksi anomali.
+- Hubungkan atau putuskan akun Telegram dari halaman Pengaturan → Telegram.
+- Bot untuk akun tertaut menyediakan `/tutorial`, `/saldo`, `/hariini`, `/mingguini`, `/bulanini`, `/budget`, `/target`, `/transaksi`, `/cari`, `/catat`, `/batal`, `/pengaturan`, dan `/help`.
+- Catat transaksi melalui pesan bahasa Indonesia. Jika kategori atau rekening tidak disebutkan, bot menawarkan pilihan aktif dari akun; transaksi menunggu konfirmasi sebelum disimpan. Transaksi yang mirip meminta konfirmasi tambahan.
+- Setelah pencatatan, tombol Telegram dapat mengurungkan transaksi. Anomali dapat diabaikan atau ditandai telah ditinjau dari website maupun Telegram.
+- Aktifkan preferensi ringkasan harian untuk menerima pemasukan dan pengeluaran hari itu setiap pukul 20.00 WIB.
+
+Data keuangan per pengguna dilindungi dengan Supabase Row Level Security dan diproses melalui route API server. Aplikasi tidak mengisi dasbor dengan data contoh ketika konfigurasi Supabase belum tersedia.
+
+### Wawasan dan analitik lanjutan
+
+- **Proyeksi keuangan:** proyeksi saldo 7, 30, 60, dan 90 hari memakai arus kas harian historis 90 hari serta jadwal transaksi berulang aktif. Batas estimasi menunjukkan ±1 simpangan baku historis; bila tidak ada histori, rentang ketidakpastian ditandai tidak tersedia. Estimasi tidak mengubah transaksi.
+- **Skor kesehatan keuangan:** skor 0–100 merinci rasio tabungan, pemakaian anggaran, stabilitas arus kas, dan kecukupan target dana darurat. Bobot metrik yang tidak tersedia dikeluarkan lalu bobot sisanya dinormalisasi. Rasio utang belum tersedia karena aplikasi belum menyimpan saldo kewajiban.
+- **Deteksi anomali:** transaksi baru dapat ditandai sebagai kemungkinan duplikat, pengeluaran tidak biasa, atau lonjakan kategori berdasarkan histori pengguna. Anomali tersimpan dan bisa diabaikan atau ditandai ditinjau; notifikasinya dapat dikirim melalui Telegram.
+- **Simulasi skenario:** uji perubahan pemasukan, pengurangan pengeluaran, pembelian satu kali, dan alokasi tabungan untuk proyeksi 30/60/90 hari. Hasil hanya simulasi dan tidak menulis transaksi atau saldo.
+- **Asisten keuangan Gemini:** menjawab pertanyaan bahasa Indonesia berdasarkan saldo, tren enam bulan, kategori pengeluaran, anggaran, target tabungan, proyeksi, dan skor kesehatan aktual. Pertanyaan, data agregat, serta label kategori/target dikirim ke Google Gemini; deskripsi/catatan transaksi mentah, ID rekening, dan ID pengguna tidak dikirim. Jawaban dapat keliru—verifikasi angka penting pada laporan aplikasi. Perlu `GEMINI_API_KEY`, autentikasi pengguna, migration fitur lanjutan, dan batas 10 pertanyaan per jam per akun.
+- **Aturan otomatis:** alokasikan persentase pemasukan kategori tertentu ke target tabungan atau kirim peringatan ketika saldo rekening turun di bawah batas. Alokasi target bersifat pencatatan virtual, bukan transfer uang bank. Peringatan anggaran dan pembuatan transaksi berulang tetap berjalan lewat mekanisme yang sudah ada.
+- **Jejak audit:** audit menyimpan perubahan transaksi, rekening, kategori, anggaran, target, transaksi berulang, tagihan, profil, preferensi, dan aturan otomatis. Penghapusan transaksi adalah penghapusan lunak dan transaksi dapat dipulihkan.
+- Analitik menampilkan tren pemasukan/pengeluaran dan rasio tabungan per bulan, stabilitas arus kas, serta kategori pengeluaran terbesar. Tren kekayaan bersih dan rasio utang belum tersedia karena liabilitas belum dicatat.
+
+Fitur berikut belum tersedia: Telegram Mini App, input suara/voice note, OCR struk, asisten LLM generatif, MFA/2FA di aplikasi, dan akses keuangan bersama berbasis peran.
+
+## Fitur yang memerlukan konfigurasi deployment
+
+- Pemulihan akun memerlukan konfigurasi email Supabase Auth.
+- Pembuatan transaksi berulang, pengingat Telegram, pemberitahuan tagihan, dan ringkasan pukul 20.00 WIB memerlukan Vercel Cron serta `CRON_SECRET`. Pastikan cron notifikasi aktif pada pukul 13.00 UTC (20.00 WIB).
+- Peringatan saldo rendah dari aturan otomatis memakai cron notifikasi pukul 20.00 WIB; aturan pemasukan-ke-target diproses oleh trigger database setiap transaksi pemasukan baru.
+- Sebelum memakai wawasan lanjutan, anomali, audit trail, dan aturan otomatis, terapkan migration terbaru `supabase/migrations/202612130001_advanced_financial_features.sql` ke Supabase.
+- Untuk asisten Gemini, buat kunci API di Google AI Studio, simpan sebagai `GEMINI_API_KEY` pada `.env.local` dan Vercel Environment Variables, lalu deploy ulang. Jika kunci pernah dibagikan atau terekspos, cabut dan buat kunci baru sebelum digunakan.
+- Pengiriman pesan otomatis dan penggunaan bot memerlukan `TELEGRAM_BOT_TOKEN`, webhook yang terpasang, serta akun Telegram yang telah ditautkan.

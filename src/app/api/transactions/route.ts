@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { transactionSchema } from "@/lib/schemas";
 import { saveTransactionTags } from "@/lib/transaction-tags";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
+import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -19,6 +20,7 @@ export async function GET(request: Request) {
   const categoryId = url.searchParams.get("category");
   const dateFrom = url.searchParams.get("from");
   const dateTo = url.searchParams.get("to");
+  const status = url.searchParams.get("status") === "void" ? "void" : "active";
   const isValidDate = (value: string | null) => {
     if (!value) return true;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -28,7 +30,7 @@ export async function GET(request: Request) {
   if (!isValidDate(dateFrom) || !isValidDate(dateTo) || (dateFrom && dateTo && dateFrom > dateTo)) {
     return NextResponse.json({ error: "Pilih rentang tanggal transaksi yang valid." }, { status: 400 });
   }
-  let transactionQuery = supabase.from("transactions").select("id,type,amount,description,occurred_at,status,account_id,category_id,transfer_account_id,payment_method,notes,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name),tags:transaction_tags(tag:tags(name))", { count: "exact" }).eq("status", "active").order("occurred_at", { ascending });
+  let transactionQuery = supabase.from("transactions").select("id,type,amount,description,occurred_at,status,account_id,category_id,transfer_account_id,payment_method,notes,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name),tags:transaction_tags(tag:tags(name))", { count: "exact" }).eq("status", status).order("occurred_at", { ascending });
   if (type === "income" || type === "expense" || type === "transfer") transactionQuery = transactionQuery.eq("type", type);
   if (search) transactionQuery = transactionQuery.ilike("description", `%${search}%`);
   if (accountId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) transactionQuery = transactionQuery.eq("account_id", accountId);
@@ -49,10 +51,32 @@ export async function POST(request: Request) {
   if (!supabase) return NextResponse.json({ error: "Basis data belum dikonfigurasi." }, { status: 503 });
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Sesi tidak valid. Silakan masuk kembali." }, { status: 401 });
-  const parsed = transactionSchema.safeParse(await request.json().catch(() => null));
+  const body: unknown = await request.json().catch(() => null);
+  const parsed = transactionSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Data transaksi tidak valid.", details: parsed.error.flatten() }, { status: 400 });
   if (parsed.data.type === "transfer" && (!parsed.data.transfer_account_id || parsed.data.transfer_account_id === parsed.data.account_id)) {
     return NextResponse.json({ error: "Pilih dua rekening yang berbeda untuk transfer." }, { status: 400 });
+  }
+  const confirmedDuplicate = Boolean(body && typeof body === "object" && !Array.isArray(body) && "confirm_possible_duplicate" in body && body.confirm_possible_duplicate === true);
+  if (!confirmedDuplicate) {
+    try {
+      const duplicate = await findPotentialDuplicate(supabase, user.id, {
+        type: parsed.data.type,
+        amount: parsed.data.amount,
+        account_id: parsed.data.account_id,
+        transfer_account_id: parsed.data.transfer_account_id ?? null,
+        category_id: parsed.data.category_id ?? null,
+        occurred_at: parsed.data.occurred_at,
+      });
+      if (duplicate) return NextResponse.json({
+        code: "possible_duplicate",
+        error: "Transaksi ini mirip dengan transaksi aktif yang dicatat dalam dua hari terakhir.",
+        similar: { description: duplicate.description, amount: duplicate.amount, occurred_at: duplicate.occurred_at },
+      }, { status: 409 });
+    } catch (duplicateError) {
+      console.error("Pemeriksaan duplikasi transaksi gagal:", duplicateError);
+      return NextResponse.json({ error: "Transaksi belum disimpan karena pemeriksaan duplikasi gagal." }, { status: 500 });
+    }
   }
   const { tags, ...transaction } = parsed.data;
   const { data, error } = await supabase.from("transactions").insert({
@@ -64,6 +88,14 @@ export async function POST(request: Request) {
   let tagWarning: string | null = null;
   if (tags?.length) tagWarning = await saveTransactionTags(supabase, user.id, data.id, tags);
   if (tagWarning) console.error("Transaksi tersimpan, tetapi tag tidak dapat ditautkan:", tagWarning);
+  let anomalyWarning: string | null = null;
+  try {
+    await inspectNewTransaction(supabase, user.id, data.id);
+  } catch (anomalyError) {
+    console.error("Transaksi tersimpan, tetapi pemeriksaan anomali gagal:", anomalyError);
+    anomalyWarning = "Transaksi tersimpan, tetapi pemeriksaan anomali belum berhasil.";
+  }
   await sendTransactionNotifications(supabase, user.id, parsed.data);
-  return NextResponse.json({ id: data.id, ...(tagWarning ? { warning: "Transaction saved, but tags could not be attached." } : {}) }, { status: 201 });
+  const warnings = [tagWarning ? "Tag transaksi tidak dapat ditautkan." : null, anomalyWarning].filter(Boolean);
+  return NextResponse.json({ id: data.id, ...(warnings.length ? { warning: warnings.join(" ") } : {}) }, { status: 201 });
 }

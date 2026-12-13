@@ -10,30 +10,89 @@ export async function GET(request: Request) {
   const tomorrowDate = new Date(`${today}T12:00:00+07:00`);
   tomorrowDate.setDate(tomorrowDate.getDate() + 1);
   const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(tomorrowDate);
-  const [{ data: preferences, error }, { data: bills, error: billsError }] = await Promise.all([
+  const [{ data: preferences, error }, { data: bills, error: billsError }, { data: balanceRules, error: rulesError }] = await Promise.all([
     admin.from("notification_preferences").select("user_id,daily_reminder,nightly_summary,bill_reminders").or("daily_reminder.eq.true,nightly_summary.eq.true,bill_reminders.eq.true"),
     admin.from("bills").select("user_id,name,amount,due_date").eq("is_paid", false).eq("reminder_enabled", true).eq("due_date", tomorrow),
+    admin.from("automation_rules").select("id,user_id,name,account_id,threshold_amount").eq("rule_type", "low_account_balance").eq("is_active", true),
   ]);
-  if (error || billsError) return NextResponse.json({ error: error?.message ?? billsError?.message }, { status: 500 });
+  if (error || billsError || rulesError) return NextResponse.json({ error: error?.message ?? billsError?.message ?? rulesError?.message }, { status: 500 });
   let sent = 0;
-  for (const setting of preferences ?? []) {
+  const userIds = new Set([
+    ...(preferences ?? []).map((setting) => setting.user_id),
+    ...(balanceRules ?? []).map((rule) => rule.user_id),
+  ]);
+  for (const userId of userIds) {
+    const setting = (preferences ?? []).find((item) => item.user_id === userId);
     const [{ data: connection, error: connectionError }, { data: transactions, error: transactionError }] = await Promise.all([
-      admin.from("telegram_connections").select("telegram_chat_id").eq("user_id", setting.user_id).maybeSingle(),
-      admin.from("transactions").select("type,amount").eq("user_id", setting.user_id).eq("status", "active").gte("occurred_at", `${today}T00:00:00+07:00`).lte("occurred_at", `${today}T23:59:59.999+07:00`),
+      admin.from("telegram_connections").select("telegram_chat_id").eq("user_id", userId).maybeSingle(),
+      setting
+        ? admin.from("transactions").select("type,amount").eq("user_id", userId).eq("status", "active").gte("occurred_at", `${today}T00:00:00+07:00`).lte("occurred_at", `${today}T23:59:59.999+07:00`)
+        : Promise.resolve({ data: [], error: null }),
     ]);
     if (connectionError || transactionError) return NextResponse.json({ error: connectionError?.message ?? transactionError?.message }, { status: 500 });
     if (!connection?.telegram_chat_id) continue;
-    const userBills = (bills ?? []).filter((bill) => bill.user_id === setting.user_id);
+    const userBills = (bills ?? []).filter((bill) => bill.user_id === userId);
     const income = (transactions ?? []).filter((item) => item.type === "income").reduce((sum, item) => sum + Number(item.amount), 0);
     const expense = (transactions ?? []).filter((item) => item.type === "expense").reduce((sum, item) => sum + Number(item.amount), 0);
     const messages: string[] = [];
-    if (setting.daily_reminder && transactions?.length === 0) messages.push("📝 Pengingat: belum ada transaksi yang dicatat hari ini.");
-    if (setting.nightly_summary) messages.push(`📊 Ringkasan keuangan hari ini\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
-    if (setting.bill_reminders && userBills.length) messages.push(`🔔 Tagihan jatuh tempo besok\n${userBills.map((bill) => `${bill.name}: Rp${Number(bill.amount).toLocaleString("id-ID")}`).join("\n")}`);
+    if (setting?.daily_reminder && transactions?.length === 0) messages.push("📝 Pengingat: belum ada transaksi yang dicatat hari ini.");
+    if (setting?.nightly_summary) messages.push(`📊 Ringkasan keuangan hari ini\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
+    if (setting?.bill_reminders && userBills.length) messages.push(`🔔 Tagihan jatuh tempo besok\n${userBills.map((bill) => `${bill.name}: Rp${Number(bill.amount).toLocaleString("id-ID")}`).join("\n")}`);
     for (const message of messages) {
       try { await sendTelegramMessage(connection.telegram_chat_id, message); sent++; }
-      catch (sendError) { console.error(`Scheduled Telegram notification failed for user ${setting.user_id}:`, sendError); }
+      catch (sendError) { console.error(`Scheduled Telegram notification failed for user ${userId}:`, sendError); }
+    }
+
+    const userRules = (balanceRules ?? []).filter((rule) => rule.user_id === userId);
+    if (userRules.length) {
+      const { data: accounts, error: accountError } = await admin.from("accounts").select("id,name,initial_balance").eq("user_id", userId).eq("is_active", true);
+      if (accountError) return NextResponse.json({ error: accountError.message }, { status: 500 });
+      const movements: { type: string; amount: number; account_id: string; transfer_account_id: string | null }[] = [];
+      for (let offset = 0; offset < 10000; offset += 1000) {
+        const { data: batch, error: movementError } = await admin.from("transactions")
+          .select("type,amount,account_id,transfer_account_id")
+          .eq("user_id", userId)
+          .eq("status", "active")
+          .order("id", { ascending: true })
+          .range(offset, offset + 999);
+        if (movementError) return NextResponse.json({ error: movementError.message }, { status: 500 });
+        movements.push(...((batch ?? []) as typeof movements));
+        if ((batch?.length ?? 0) < 1000) break;
+        if (offset === 9000) return NextResponse.json({ error: "Pemantauan saldo melebihi 10.000 transaksi." }, { status: 413 });
+      }
+      for (const rule of userRules) {
+        const account = (accounts ?? []).find((item) => item.id === rule.account_id);
+        if (!account) continue;
+        const balance = movements.reduce((value, transaction) => {
+          const amount = Number(transaction.amount);
+          if (transaction.account_id === account.id) {
+            if (transaction.type === "income") return value + amount;
+            if (transaction.type === "expense" || transaction.type === "transfer") return value - amount;
+          }
+          if (transaction.type === "transfer" && transaction.transfer_account_id === account.id) return value + amount;
+          return value;
+        }, Number(account.initial_balance));
+        if (balance >= Number(rule.threshold_amount)) continue;
+        const { error: eventError } = await admin.from("automation_events").insert({
+          user_id: userId,
+          rule_id: rule.id,
+          event_key: `low-balance:${today}:${account.id}`,
+          event_data: { balance, threshold: Number(rule.threshold_amount) },
+        });
+        if (eventError?.code === "23505") continue;
+        if (eventError) return NextResponse.json({ error: eventError.message }, { status: 500 });
+        try {
+          await sendTelegramMessage(connection.telegram_chat_id, `⚠️ Peringatan saldo rendah\n${rule.name}\n${account.name}: Rp${balance.toLocaleString("id-ID")} (batas ${Number(rule.threshold_amount).toLocaleString("id-ID")})`);
+          sent++;
+          const { error: updateError } = await admin.from("automation_rules").update({ last_triggered_at: new Date().toISOString() }).eq("id", rule.id).eq("user_id", userId);
+          if (updateError) console.error("Waktu pemicu aturan saldo rendah tidak dapat diperbarui:", updateError);
+        } catch (sendError) {
+          console.error(`Low-balance notification failed for user ${userId}:`, sendError);
+          const { error: cleanupError } = await admin.from("automation_events").delete().eq("rule_id", rule.id).eq("event_key", `low-balance:${today}:${account.id}`);
+          if (cleanupError) console.error("Pencatatan pemicu gagal dibersihkan:", cleanupError);
+        }
+      }
     }
   }
-  return NextResponse.json({ usersChecked: preferences?.length ?? 0, notificationsSent: sent });
+  return NextResponse.json({ usersChecked: userIds.size, notificationsSent: sent });
 }
