@@ -4,11 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity, ArrowLeftRight, Bot, CalendarDays, ChartNoAxesCombined, CircleDollarSign,
-  LayoutDashboard, Menu, Settings, Tag, Target, Wallet, X,
+  LayoutDashboard, Menu, Settings, Sparkles, Tag, Target, Wallet, X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import { defaultFeaturePreferences, type FeatureKey, type FeaturePreferences } from "@/lib/feature-preferences";
 
-const groups = [
+const groups: { title: string; links: { href: string; label: string; icon: LucideIcon; feature?: FeatureKey }[] }[] = [
   { title: "RINGKASAN", links: [
     { href: "/", label: "Dasbor", icon: LayoutDashboard },
     { href: "/transactions", label: "Transaksi", icon: ArrowLeftRight },
@@ -19,15 +21,17 @@ const groups = [
     { href: "/budget", label: "Anggaran", icon: CircleDollarSign },
     { href: "/goals", label: "Target Tabungan", icon: Target },
     { href: "/recurring", label: "Transaksi Berulang", icon: CalendarDays },
+    { href: "/purchase-decision", label: "Keputusan Pembelian", icon: CircleDollarSign, feature: "purchase_decision" },
   ]},
   { title: "ANALISIS", links: [
     { href: "/reports", label: "Laporan", icon: ChartNoAxesCombined },
     { href: "/calendar", label: "Kalender Keuangan", icon: CalendarDays },
     { href: "/insights", label: "Wawasan Keuangan", icon: Activity },
+    { href: "/wrapped", label: "Monthly Wrapped", icon: Sparkles, feature: "monthly_wrapped" },
   ]},
 ];
 
-function NavContent({ close }: { close?: () => void }) {
+function NavContent({ close, features }: { close?: () => void; features: FeaturePreferences }) {
   const pathname = usePathname();
   return (
     <>
@@ -40,7 +44,7 @@ function NavContent({ close }: { close?: () => void }) {
           <section key={group.title}>
             <p className="px-3 pb-2 text-[10px] font-semibold tracking-[0.16em] text-emerald-300">{group.title}</p>
             <div className="space-y-1">
-              {group.links.map(({ href, label, icon: Icon }) => (
+              {group.links.filter((link) => !link.feature || features[link.feature]).map(({ href, label, icon: Icon }) => (
                 <Link key={href} href={href} onClick={close} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${pathname === href ? "bg-emerald-400/10 text-emerald-200" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"}`}>
                   <Icon size={16}/>{label}
                 </Link>
@@ -61,14 +65,32 @@ function NavContent({ close }: { close?: () => void }) {
 
 export function Sidebar() {
   const [open, setOpen] = useState(false);
+  const [features, setFeatures] = useState<FeaturePreferences>(defaultFeaturePreferences);
+  const [featureError, setFeatureError] = useState("");
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetch("/api/features").then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "Pengaturan fitur tidak dapat dimuat.");
+        if (active) { setFeatures(data.features); setFeatureError(""); }
+      }).catch((reason: unknown) => {
+        if (active) setFeatureError(reason instanceof Error ? reason.message : "Pengaturan fitur tidak dapat dimuat.");
+      });
+    };
+    load();
+    window.addEventListener("finora:features-changed", load);
+    return () => { active = false; window.removeEventListener("finora:features-changed", load); };
+  }, []);
   return (
     <>
       <button aria-label="Buka navigasi" onClick={() => setOpen(true)} className="fixed left-4 top-4 z-40 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-slate-200 lg:hidden"><Menu size={19}/></button>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border)] bg-[#0c1117] lg:flex"><NavContent/></aside>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border)] bg-[#0c1117] lg:flex"><NavContent features={features}/>{featureError && <p role="status" className="border-t border-[var(--border)] px-4 py-2 text-[10px] text-amber-300">{featureError}</p>}</aside>
       {open && <div className="fixed inset-0 z-50 bg-black/60 lg:hidden" onClick={() => setOpen(false)}>
         <aside className="flex h-full w-72 flex-col border-r border-[var(--border)] bg-[#0c1117]" onClick={(event) => event.stopPropagation()}>
           <button aria-label="Tutup navigasi" onClick={() => setOpen(false)} className="absolute right-4 top-4 rounded-lg p-2 text-slate-400"><X size={18}/></button>
-          <NavContent close={() => setOpen(false)}/>
+          <NavContent close={() => setOpen(false)} features={features}/>
+          {featureError && <p role="status" className="border-t border-[var(--border)] px-4 py-2 text-[10px] text-amber-300">{featureError}</p>}
         </aside>
       </div>}
     </>

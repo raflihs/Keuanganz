@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { transactionSchema } from "@/lib/schemas";
 import { saveTransactionTags } from "@/lib/transaction-tags";
+import { getMerchantPattern } from "@/lib/transaction-category";
+import { isFeatureEnabled } from "@/lib/server-feature-settings";
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
@@ -14,6 +16,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ error: "Pilih dua rekening yang berbeda untuk transfer." }, { status: 400 });
   }
   const { id } = await context.params;
+  const { data: previous, error: previousError } = await supabase.from("transactions")
+    .select("type,category_id,description").eq("id", id).eq("user_id", user.id).eq("status", "active").maybeSingle();
+  if (previousError) return NextResponse.json({ error: previousError.message }, { status: 500 });
+  if (!previous) return NextResponse.json({ error: "Transaksi tidak ditemukan." }, { status: 404 });
   const { tags, ...transaction } = parsed.data;
   const { data, error } = await supabase.from("transactions").update({
     ...transaction,
@@ -23,7 +29,33 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (!data) return NextResponse.json({ error: "Transaksi tidak ditemukan." }, { status: 404 });
   const tagWarning = tags?.length ? await saveTransactionTags(supabase, user.id, id, tags) : null;
   if (tagWarning) console.error("Transaksi diperbarui, tetapi tag tidak dapat ditautkan:", tagWarning);
-  return NextResponse.json({ success: true, ...(tagWarning ? { warning: "Transaksi diperbarui, tetapi tag tidak dapat ditautkan." } : {}) });
+  let learningWarning = false;
+  if (transaction.type !== "transfer" && transaction.category_id &&
+    (previous.category_id !== transaction.category_id || previous.type !== transaction.type)) {
+    try {
+      if (await isFeatureEnabled(supabase, user.id, "automatic_categorization")) {
+        const pattern = getMerchantPattern(transaction.description);
+        if (pattern) {
+          const { error: learningError } = await supabase.from("transaction_category_rules").upsert({
+            user_id: user.id,
+            normalized_pattern: pattern,
+            category_id: transaction.category_id,
+            source: "learned",
+            is_active: true,
+          }, { onConflict: "user_id,normalized_pattern" });
+          if (learningError) throw new Error(learningError.message);
+        }
+      }
+    } catch (error) {
+      console.error("Kategori berhasil diperbarui, tetapi aturan pembelajaran gagal disimpan:", error);
+      learningWarning = true;
+    }
+  }
+  const warnings = [
+    tagWarning ? "Tag transaksi tidak dapat ditautkan." : null,
+    learningWarning ? "Kategori tersimpan, tetapi pembelajaran aturan kategori gagal." : null,
+  ].filter(Boolean);
+  return NextResponse.json({ success: true, ...(warnings.length ? { warning: warnings.join(" ") } : {}) });
 }
 
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {

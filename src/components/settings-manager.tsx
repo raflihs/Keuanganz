@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { TelegramSettings } from "@/components/telegram-settings";
+import { FeatureSettings } from "@/components/feature-settings";
 import { Bell, Save } from "lucide-react";
 
 type FormData = {
@@ -85,6 +86,7 @@ export function SettingsManager() {
       </div></section>
       <div className="flex items-center justify-between"><p role="status" className="text-sm text-emerald-300">{notice}</p><button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300 disabled:opacity-50"><Save size={16}/>{busy ? "Menyimpan…" : "Simpan pengaturan"}</button></div>
     </form>
+    <FeatureSettings/>
     <TelegramSettings/>
   </div>;
 }

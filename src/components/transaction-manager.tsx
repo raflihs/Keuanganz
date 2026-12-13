@@ -39,12 +39,16 @@ export function TransactionManager() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tagsInput, setTagsInput] = useState("");
+  const [categorySuggestion, setCategorySuggestion] = useState<{ id: string; name: string; source: string; confidence: number; description: string; type: string } | null>(null);
+  const [categorySuggestionError, setCategorySuggestionError] = useState<{ description: string; type: string; message: string } | null>(null);
   const form = useForm<import("zod").input<typeof transactionSchema>, unknown, TransactionInput>({
     resolver: zodResolver(transactionSchema),
     defaultValues: { type: "expense", amount: 0, account_id: "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" },
   });
   const currentType = useWatch({ control: form.control, name: "type" });
   const selectedAccountId = useWatch({ control: form.control, name: "account_id" });
+  const selectedCategoryId = useWatch({ control: form.control, name: "category_id" });
+  const description = useWatch({ control: form.control, name: "description" });
   const occurredAt = useWatch({ control: form.control, name: "occurred_at" });
 
   const refresh = useCallback(async () => {
@@ -86,6 +90,48 @@ export function TransactionManager() {
     window.addEventListener("finora:transactions-changed", listener);
     return () => window.removeEventListener("finora:transactions-changed", listener);
   }, [refresh]);
+
+  useEffect(() => {
+    if (!open || editingId || selectedCategoryId || (currentType !== "income" && currentType !== "expense") || description.trim().length < 2) {
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      fetch("/api/category-suggestion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: description.trim(), type: currentType }),
+      }).then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? "Saran kategori tidak dapat dimuat.");
+        if (active) {
+          const suggestion = result.suggestion ? {
+            id: result.suggestion.category.id,
+            name: result.suggestion.category.name,
+            source: result.suggestion.source,
+            confidence: result.suggestion.confidence,
+            description: description.trim(),
+            type: currentType,
+          } : null;
+          setCategorySuggestion(suggestion);
+          if (suggestion && (suggestion.source === "user" || suggestion.source === "learned") &&
+            suggestion.confidence >= 0.95 && !form.getValues("category_id")) {
+            form.setValue("category_id", suggestion.id, { shouldValidate: true });
+          }
+        }
+      }).catch((reason: unknown) => {
+        if (active) {
+          setCategorySuggestion(null);
+          setCategorySuggestionError({
+            description: description.trim(),
+            type: currentType,
+            message: reason instanceof Error ? reason.message : "Saran kategori tidak dapat dimuat.",
+          });
+        }
+      });
+    }, 350);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [open, editingId, selectedCategoryId, currentType, description, form]);
 
   async function save(values: TransactionInput) {
     setError(""); setBusy(true);
@@ -172,7 +218,7 @@ export function TransactionManager() {
           <label className="text-sm text-slate-300">Jenis<select {...form.register("type")} className={fieldClass}><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option><option value="transfer">Transfer</option></select></label>
           <label className="text-sm text-slate-300">Nominal (IDR)<input type="number" min="1" step="1" {...form.register("amount")} className={fieldClass}/>{form.formState.errors.amount && <span className="text-xs text-rose-300">Masukkan nominal yang valid.</span>}</label>
           <label className="text-sm text-slate-300">Rekening<select {...form.register("account_id")} className={fieldClass}><option value="">Pilih rekening</option>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
-          {currentType === "transfer" ? <label className="text-sm text-slate-300">Rekening tujuan<select {...form.register("transfer_account_id")} className={fieldClass}><option value="">Pilih rekening tujuan</option>{payload.accounts.filter((account) => account.id !== selectedAccountId).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label> : <label className="text-sm text-slate-300">Kategori<select {...form.register("category_id")} className={fieldClass}><option value="">Pilih kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>}
+          {currentType === "transfer" ? <label className="text-sm text-slate-300">Rekening tujuan<select {...form.register("transfer_account_id")} className={fieldClass}><option value="">Pilih rekening tujuan</option>{payload.accounts.filter((account) => account.id !== selectedAccountId).map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label> : <div><label className="text-sm text-slate-300">Kategori<select {...form.register("category_id")} className={fieldClass}><option value="">Pilih kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>{categorySuggestion && categorySuggestion.description === description.trim() && categorySuggestion.type === currentType && selectedCategoryId === categorySuggestion.id && (categorySuggestion.source === "user" || categorySuggestion.source === "learned") && <p role="status" className="mt-2 text-xs text-emerald-300">Kategori dipilih otomatis dari aturan Anda: {categorySuggestion.name}.</p>}{categorySuggestion && categorySuggestion.description === description.trim() && categorySuggestion.type === currentType && !selectedCategoryId && <button type="button" onClick={() => form.setValue("category_id", categorySuggestion.id, { shouldValidate: true })} className="mt-2 rounded-md border border-emerald-400/20 bg-emerald-400/[0.05] px-2.5 py-1.5 text-xs text-emerald-200">Saran {categorySuggestion.source === "history" ? "dari riwayat" : "merchant"}: {categorySuggestion.name} · Gunakan</button>}{categorySuggestionError?.description === description.trim() && categorySuggestionError.type === currentType && !selectedCategoryId && <p role="status" className="mt-1 text-[11px] text-amber-300">{categorySuggestionError.message}</p>}</div>}
           <label className="text-sm text-slate-300">Tanggal dan waktu<input type="datetime-local" value={occurredAt ? jakartaDateTimeValue(occurredAt) : ""} onChange={(event) => { if (event.target.value) form.setValue("occurred_at", new Date(`${event.target.value}:00+07:00`).toISOString()); }} className={fieldClass}/></label>
           <label className="text-sm text-slate-300">Metode pembayaran<input {...form.register("payment_method")} className={fieldClass} placeholder="Tunai, kartu debit…"/></label>
           <label className="text-sm text-slate-300 sm:col-span-2">Keterangan<input {...form.register("description")} className={fieldClass} placeholder="Untuk apa transaksi ini?"/>{form.formState.errors.description && <span className="text-xs text-rose-300">Keterangan wajib diisi.</span>}</label>

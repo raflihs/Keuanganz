@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { CategoryRulesManager } from "@/components/category-rules-manager";
 
 type Category = { id: string; name: string; type: "income" | "expense"; is_default: boolean };
 export function CategoryManager() {
@@ -49,5 +50,6 @@ export function CategoryManager() {
     <div><p className="mb-1 text-sm text-slate-500">Ringkasan / Kategori</p><h1 className="text-2xl font-semibold">Kategori</h1><p className="mt-1 text-sm text-slate-400">Kelompokkan pemasukan dan pengeluaran dengan label Anda.</p></div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
     <section className="grid gap-5 lg:grid-cols-2">{(["income", "expense"] as const).map((type) => <article key={type} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><div className="flex items-center justify-between"><div><h2 className="font-medium">{type === "income" ? "Kategori pemasukan" : "Kategori pengeluaran"}</h2><p className="mt-1 text-xs text-slate-500">{categories.filter((item) => item.type === type).length} kategori</p></div><button onClick={() => add(type)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><Plus size={14}/> Tambah</button></div><div className="mt-4 divide-y divide-white/[0.05]">{categories.filter((item) => item.type === type).map((item) => <div key={item.id} className="flex items-center justify-between py-3"><span className="flex items-center gap-2 text-sm text-slate-300"><Tag size={14} className={type === "income" ? "text-emerald-300" : "text-rose-300"}/>{item.name}{item.is_default && <span className="text-[10px] text-slate-600">BAWAAN</span>}</span>{!item.is_default && <span className="flex"><button aria-label={`Ubah ${item.name}`} onClick={() => edit(item)} className="rounded-md p-1.5 text-slate-500 hover:bg-emerald-400/10 hover:text-emerald-300"><Pencil size={14}/></button><button aria-label={`Hapus ${item.name}`} onClick={() => remove(item.id)} className="rounded-md p-1.5 text-slate-500 hover:bg-rose-400/10 hover:text-rose-300"><Trash2 size={14}/></button></span>}</div>)}</div></article>)}</section>
+    <CategoryRulesManager/>
   </div>;
 }

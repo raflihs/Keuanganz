@@ -5,6 +5,7 @@ import { calculateSavingRate, formatIDR, getPeriodRange, getSixMonthStart } from
 import { CashflowChart } from "@/components/cashflow-chart";
 import { DashboardPeriodSelector } from "@/components/dashboard-period-selector";
 import { DailyFinancialWisdom } from "@/components/daily-financial-wisdom";
+import { FinancialVisualizations } from "@/components/financial-visualizations";
 
 type Transaction = {
   id: string; type: "income" | "expense" | "transfer"; amount: number; description: string;
@@ -146,6 +147,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           })}</div> : <div className="grid min-h-32 place-items-center text-center"><div><p className="text-sm text-slate-300">Belum ada target tabungan</p><Link href="/goals" className="mt-2 inline-block text-xs text-emerald-300">Buat target tabungan</Link></div></div>}
         </article>
       </section>
+      <FinancialVisualizations/>
     </div>
   );
 }
