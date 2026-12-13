@@ -19,6 +19,21 @@ export async function sendTelegramMessage(chatId: number | string, text: string,
   if (!response.ok) throw new Error(`Telegram API returned HTTP ${response.status}.`);
 }
 
+export function formatMissingTransactionChoices(
+  kind: "account" | "category",
+  names: string[],
+  transactionType: "income" | "expense",
+) {
+  const label = kind === "account" ? "Rekening" : "Kategori";
+  if (!names.length) {
+    return kind === "account"
+      ? "Rekening belum jelas dan belum ada rekening aktif. Tambahkan rekening di situs Finora terlebih dahulu."
+      : `Kategori ${transactionType === "income" ? "pemasukan" : "pengeluaran"} belum jelas dan belum ada kategori yang tersedia. Tambahkan kategori di situs Finora terlebih dahulu.`;
+  }
+  const list = names.map((name) => `• ${name}`).join("\n");
+  return `${label} belum jelas. ${label} yang tersedia saat ini:\n${list}\n\nPilih tombol ${label.toLowerCase()} yang sesuai di bawah.`;
+}
+
 export function parseNaturalTransaction(text: string, accounts: { id: string; name: string }[], categories: { id: string; name: string; type: string }[]) {
   const amountMatch = text.match(/(?:rp\s*)?(\d[\d.,]*)(?:\s*(rb|ribu|jt|juta))?/i);
   if (!amountMatch) return { error: "Saya belum menemukan nominalnya. Contoh: `makan siang 25000 cash`." } as const;

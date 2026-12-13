@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { hashLinkCode, parseNaturalTransaction, sendTelegramMessage } from "@/lib/telegram";
+import { formatMissingTransactionChoices, hashLinkCode, parseNaturalTransaction, sendTelegramMessage } from "@/lib/telegram";
 import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
 import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
@@ -82,13 +82,13 @@ async function promptForTransactionDetails(
     const { data: categories, error } = await admin.from("categories").select("id,name").eq("user_id", userId).eq("type", data.type).in("id", optionIds).eq("is_active", true);
     if (error) throw new Error(`Transaction category choices lookup failed: ${error.message}`);
     const byId = new Map((categories ?? []).map((category) => [category.id, category.name]));
-    const choices = optionIds.map((id, index) => ({ id, index })).filter(({ id }) => byId.has(id)).slice(0, 100);
+    const choices = optionIds.map((id, index) => ({ id, index })).filter(({ id }) => byId.has(id));
     if (!choices.length) {
-      await reply(chatId, "Kategori yang tersedia tidak dapat dimuat. Periksa kategori di situs Finora lalu coba lagi.");
+      await reply(chatId, formatMissingTransactionChoices("category", [], data.type));
       return;
     }
     const rows = choices.map(({ id, index }) => [{ text: byId.get(id)!, callback_data: `cat:${shortId}:${index}` }]);
-    await reply(chatId, `Pilih kategori ${data.type === "income" ? "pemasukan" : "pengeluaran"}:`, rows);
+    await reply(chatId, formatMissingTransactionChoices("category", choices.map(({ id }) => byId.get(id)!), data.type), rows);
     return;
   }
   if (!data.account_id) {
@@ -100,13 +100,13 @@ async function promptForTransactionDetails(
     const { data: accounts, error } = await admin.from("accounts").select("id,name").eq("user_id", userId).in("id", optionIds).eq("is_active", true);
     if (error) throw new Error(`Transaction account choices lookup failed: ${error.message}`);
     const byId = new Map((accounts ?? []).map((account) => [account.id, account.name]));
-    const choices = optionIds.map((id, index) => ({ id, index })).filter(({ id }) => byId.has(id)).slice(0, 100);
+    const choices = optionIds.map((id, index) => ({ id, index })).filter(({ id }) => byId.has(id));
     if (!choices.length) {
-      await reply(chatId, "Rekening aktif tidak dapat dimuat. Periksa rekening di situs Finora lalu coba lagi.");
+      await reply(chatId, formatMissingTransactionChoices("account", [], data.type));
       return;
     }
     const rows = choices.map(({ id, index }) => [{ text: byId.get(id)!, callback_data: `acc:${shortId}:${index}` }]);
-    await reply(chatId, "Pilih rekening yang digunakan:", rows);
+    await reply(chatId, formatMissingTransactionChoices("account", choices.map(({ id }) => byId.get(id)!), data.type), rows);
     return;
   }
   await reply(chatId, `Konfirmasi transaksi:\n${data.type === "income" ? "Pemasukan" : "Pengeluaran"} Rp${data.amount.toLocaleString("id-ID")}\nKategori: ${data._category_name ?? "—"}\nRekening: ${data._account_name ?? "—"}\n${data.description}\n\nSimpan transaksi ini?`, [[

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateAccountBalance, calculateSavingRate, getPeriodRange, getSixMonthStart } from "@/lib/finance";
-import { parseNaturalTransaction } from "@/lib/telegram";
+import { formatMissingTransactionChoices, parseNaturalTransaction } from "@/lib/telegram";
 
 describe("financial calculations", () => {
   it("uses the Asia/Jakarta calendar day for period boundaries", () => {
@@ -49,6 +49,23 @@ describe("Telegram transaction parser", () => {
     }
   });
 
+  describe("Telegram transaction detail prompts", () => {
+    it("names the single available account when the account is missing", () => {
+      expect(formatMissingTransactionChoices("account", ["SeaBank"], "expense"))
+        .toContain("Rekening yang tersedia saat ini:\n• SeaBank");
+    });
+
+    it("lists available categories for the transaction type", () => {
+      expect(formatMissingTransactionChoices("category", ["Belanja", "Makanan"], "expense"))
+        .toContain("Kategori yang tersedia saat ini:\n• Belanja\n• Makanan");
+    });
+
+    it("explains when no active account is available", () => {
+      expect(formatMissingTransactionChoices("account", [], "income"))
+        .toContain("belum ada rekening aktif");
+    });
+  });
+
   it("accepts tutorial examples with the /catat prefix without adding it to the description", () => {
     const exampleAccounts = [{ id: "cash-id", name: "Tunai" }, { id: "bank-id", name: "BCA" }];
     const exampleCategories = [
@@ -83,6 +100,22 @@ describe("Telegram transaction parser", () => {
       account_id: null,
       category_id: null,
       description: "",
+    });
+  });
+
+  it("recognizes a category while leaving an unspecified account for clarification", () => {
+    const result = parseNaturalTransaction(
+      "pengeluaran 10.500 belanja beli sisir",
+      [{ id: "seabank-id", name: "SeaBank" }],
+      [{ id: "shopping-id", name: "Belanja", type: "expense" }],
+    );
+
+    expect("data" in result && result.data).toMatchObject({
+      type: "expense",
+      amount: 10500,
+      category_id: "shopping-id",
+      account_id: null,
+      description: "beli sisir",
     });
   });
 
