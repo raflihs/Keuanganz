@@ -276,9 +276,25 @@ export function FinancialInsightsManager() {
       <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex items-center gap-2"><Sparkles size={16} className="text-emerald-300"/><h2 className="font-medium">Tanya data keuangan</h2></div>
         <p className="mt-1 text-xs text-slate-500">Gemini menjawab berdasarkan ringkasan keuangan aktual Anda. Pertanyaan, angka agregat, serta nama kategori/target dikirim ke Google; deskripsi dan catatan transaksi mentah tidak disertakan.</p>
-        <form onSubmit={answerQuestion} className="mt-4 flex gap-2"><input required maxLength={1000} value={question} onChange={(event) => setQuestion(event.target.value)} className={fieldClass} placeholder="Contoh: kategori apa yang paling banyak menghabiskan uang?"/><button disabled={asking} className="shrink-0 rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50">{asking ? "Menjawab…" : "Tanya Gemini"}</button></form>
+        <form onSubmit={answerQuestion} className="mt-4 space-y-3">
+          <label htmlFor="financial-question" className="sr-only">Pertanyaan keuangan</label>
+          <textarea
+            id="financial-question"
+            required
+            maxLength={1000}
+            rows={4}
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            className={`${fieldClass} min-h-28 resize-y leading-6`}
+            placeholder="Tulis pertanyaan atau kondisi keuangan Anda. Contoh: Gaji saya Rp3.000.000. Biaya wajib kos Rp800.000 dan transportasi Rp300.000. Berapa sisa uang, dan bagaimana membaginya?"
+          />
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] text-slate-600">{question.length}/1.000 karakter</p>
+            <button disabled={asking || question.trim().length < 2} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] disabled:opacity-50">{asking ? "Sedang menganalisis…" : "Tanya Gemini"}</button>
+          </div>
+        </form>
         {assistantError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{assistantError}</p>}
-        {answer && <p className="mt-3 rounded-lg bg-white/[0.03] p-3 text-sm leading-6 text-slate-300">{answer}</p>}
+        {answer && <div aria-live="polite" className="mt-3 max-h-80 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white/[0.03] p-4 text-sm leading-6 text-slate-300"><p className="mb-2 text-xs font-medium text-emerald-300">Jawaban Gemini</p>{answer.replace(/\*\*(.*?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "").replace(/^\s*[-*]\s+/gm, "• ")}</div>}
         <p className="mt-3 text-[11px] text-slate-600">Asisten tidak mengubah data keuangan. Pemakaian dibatasi 10 pertanyaan per jam untuk setiap akun.</p>
       </article>
       <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
