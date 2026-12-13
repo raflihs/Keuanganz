@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFinancialAssistantContext } from "@/lib/financial-assistant";
+import { buildFinancialAssistantContext, countAssistantWords } from "@/lib/financial-assistant";
 import type { FinancialInsightInput } from "@/lib/advanced-finance";
 
 const input: FinancialInsightInput = {
@@ -34,5 +34,16 @@ describe("buildFinancialAssistantContext", () => {
     expect(serialized).not.toContain("Private transaction description");
     expect(serialized).not.toContain("account-id");
     expect(serialized).not.toContain("transaction-id");
+  });
+});
+
+describe("countAssistantWords", () => {
+  it("counts a short answer so the assistant can request an expansion", () => {
+    expect(countAssistantWords("Sisa dana Anda Rp1.500.000 per bulan.")).toBe(6);
+  });
+
+  it("handles whitespace and empty text", () => {
+    expect(countAssistantWords("  ")).toBe(0);
+    expect(countAssistantWords("Rencana\nmenabung 300 ribu")).toBe(4);
   });
 });

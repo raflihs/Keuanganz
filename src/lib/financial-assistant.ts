@@ -8,6 +8,10 @@ function jakartaDate(value: string | Date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(value));
 }
 
+export function countAssistantWords(answer: string) {
+  return answer.trim().split(/\s+/).filter(Boolean).length;
+}
+
 export function buildFinancialAssistantContext(input: FinancialInsightInput, now = new Date()) {
   const forecast = calculateForecast(input, now);
   const health = calculateFinancialHealth(input, now);
