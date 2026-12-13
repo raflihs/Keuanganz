@@ -17,13 +17,13 @@ const settingsSchema = z.object({
   goal_reached: z.boolean().optional(),
   anomaly_alerts: z.boolean().optional(),
   daily_wisdom_enabled: z.boolean().optional(),
-  daily_wisdom_time: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/).optional(),
+  daily_wisdom_time: z.string().regex(/^(?:[01]\d|2[0-3]):00$/).optional(),
   daily_tip_enabled: z.boolean().optional(),
-  daily_tip_time: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/).optional(),
+  daily_tip_time: z.string().regex(/^(?:[01]\d|2[0-3]):00$/).optional(),
   daily_checkin_enabled: z.boolean().optional(),
-  daily_checkin_time: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/).optional(),
+  daily_checkin_time: z.string().regex(/^(?:[01]\d|2[0-3]):00$/).optional(),
   weekly_reflection_enabled: z.boolean().optional(),
-  weekly_reflection_time: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/).optional(),
+  weekly_reflection_time: z.string().regex(/^(?:[01]\d|2[0-3]):00$/).optional(),
   notification_timezone: z.enum(["Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura", "UTC"]).optional(),
 });
 

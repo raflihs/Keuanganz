@@ -30,6 +30,17 @@ function getLocalDayRange(date: string, timezone: string) {
   return { start: start.toISOString(), end: new Date(start.getTime() + 86_400_000 - 1).toISOString() };
 }
 
+function getScheduledTime(now: Date, schedule: string | null) {
+  const match = schedule?.match(/^0 ([0-9]|1[0-9]|2[0-3]) \* \* \*$/);
+  if (!match) return null;
+  return new Date(Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    Number(match[1]),
+  ));
+}
+
 async function reserveDelivery(admin: ReturnType<typeof createAdminClient>, userId: string, date: string, type: string) {
   const { error } = await admin.from("financial_content_deliveries").insert({
     user_id: userId,
@@ -57,6 +68,8 @@ export async function GET(request: Request) {
   }
   const admin = createAdminClient();
   const now = new Date();
+  const scheduledAt = getScheduledTime(now, request.headers.get("x-vercel-cron-schedule"));
+  if (!scheduledAt) return NextResponse.json({ error: "Jadwal Cron per jam tidak valid." }, { status: 400 });
   const { data: preferences, error } = await admin.from("notification_preferences")
     .select("user_id,daily_wisdom_enabled,daily_wisdom_time,daily_tip_enabled,daily_tip_time,daily_checkin_enabled,daily_checkin_time,weekly_reflection_enabled,weekly_reflection_time,timezone")
     .or("daily_wisdom_enabled.eq.true,daily_tip_enabled.eq.true,daily_checkin_enabled.eq.true,weekly_reflection_enabled.eq.true");
@@ -66,8 +79,8 @@ export async function GET(request: Request) {
   let failures = 0;
   for (const setting of preferences ?? []) {
     const timezone = setting.timezone in timezoneOffsets ? setting.timezone : "Asia/Jakarta";
-    const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(now);
-    const { hour, minute } = getLocalScheduleTime(now, timezone);
+    const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(scheduledAt);
+    const { hour, minute } = getLocalScheduleTime(scheduledAt, timezone);
     const localTime = `${hour}:${minute}`;
     const isSunday = new Date(`${localDate}T12:00:00Z`).getUTCDay() === 0;
     const due: { type: "daily_wisdom" | "daily_tip" | "daily_checkin" | "weekly_reflection"; time: string }[] = [];
