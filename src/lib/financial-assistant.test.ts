@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildFinancialAssistantContext, countAssistantWords, getAssistantRetryTimeout } from "@/lib/financial-assistant";
+import {
+  buildFinancialAssistantContext,
+  countAssistantWords,
+  getAssistantInitialTimeout,
+  getAssistantRetryTimeout,
+} from "@/lib/financial-assistant";
 import type { FinancialInsightInput } from "@/lib/advanced-finance";
 
 const input: FinancialInsightInput = {
@@ -56,5 +61,13 @@ describe("getAssistantRetryTimeout", () => {
   it("keeps a second request within the configured maximum and leaves route overhead", () => {
     expect(getAssistantRetryTimeout(58_000)).toBe(45_000);
     expect(getAssistantRetryTimeout(500)).toBe(0);
+  });
+});
+
+describe("getAssistantInitialTimeout", () => {
+  it("uses almost all remaining route time for the primary Gemini response", () => {
+    expect(getAssistantInitialTimeout(58_000)).toBe(55_000);
+    expect(getAssistantInitialTimeout(40_000)).toBe(39_000);
+    expect(getAssistantInitialTimeout(500)).toBe(0);
   });
 });

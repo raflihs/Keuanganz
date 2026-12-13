@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { buildFinancialAssistantContext, countAssistantWords, getAssistantRetryTimeout } from "@/lib/financial-assistant";
+import {
+  buildFinancialAssistantContext,
+  countAssistantWords,
+  getAssistantInitialTimeout,
+  getAssistantRetryTimeout,
+} from "@/lib/financial-assistant";
 import { getGeminiErrorMessage } from "@/lib/gemini-errors";
 import { loadInsightInput } from "@/lib/financial-insights-data";
 import { createClient } from "@/lib/supabase/server";
@@ -46,6 +51,7 @@ function getAnswer(result: GeminiResponse) {
 }
 
 export async function POST(request: Request) {
+  const startedAt = Date.now();
   const deadline = Date.now() + MAXIMUM_ROUTE_TIME_MS;
   let stage = "memuat data keuangan";
   const supabase = await createClient();
@@ -55,7 +61,7 @@ export async function POST(request: Request) {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "Asisten Gemini belum dikonfigurasi. Tambahkan GEMINI_API_KEY pada pengaturan server." }, { status: 503 });
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   if (!/^[a-zA-Z0-9._-]{1,80}$/.test(model)) {
     return NextResponse.json({ error: "Konfigurasi GEMINI_MODEL tidak valid." }, { status: 500 });
   }
@@ -107,7 +113,7 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 1800 },
+          generationConfig: { temperature: 0.2, maxOutputTokens: 1300 },
         }),
         signal: AbortSignal.timeout(timeout),
         cache: "no-store",
@@ -123,7 +129,7 @@ export async function POST(request: Request) {
     };
 
     const remainingTime = deadline - Date.now();
-    const firstTimeout = Math.min(40_000, remainingTime - 15_000);
+    const firstTimeout = getAssistantInitialTimeout(remainingTime);
     if (firstTimeout < 1_000) {
       return NextResponse.json({ error: "Data keuangan membutuhkan waktu terlalu lama untuk disiapkan. Coba lagi." }, { status: 504 });
     }
@@ -169,7 +175,12 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ answer, provider: "Gemini", historyItem }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Asisten Gemini gagal memproses permintaan:", { stage, error });
+    console.error("Asisten Gemini gagal memproses permintaan:", {
+      stage,
+      model,
+      elapsedMs: Date.now() - startedAt,
+      error,
+    });
     return NextResponse.json({
       error: error instanceof Error && error.name === "TimeoutError"
         ? `Permintaan Gemini timeout saat ${stage}. Coba lagi; jika berulang, periksa durasi maksimum function Vercel.`
