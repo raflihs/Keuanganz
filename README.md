@@ -71,12 +71,15 @@ Asisten Gemini memerlukan `GEMINI_API_KEY` dari Google AI Studio. Simpan hanya s
    Jika mengganti domain atau rahasia, perbarui variabel Vercel, deploy ulang, lalu jalankan perintah webhook tersebut kembali.
 5. Di situs, buka Pengaturan → Telegram lalu buat kode penghubung sekali pakai. Mulai chat pribadi dengan bot dan kirim `/hubungkan KODE` dalam 10 menit. Pastikan balasan bot menyatakan akun berhasil dihubungkan.
 6. Coba `/saldo`, lalu kirim `Pengeluaran 25000` atau `Pemasukan 500000`. Jika kategori atau rekening tidak disebut, bot akan menampilkan tombol pilihan berdasarkan kategori dan rekening aktif di akun Anda. Anda juga dapat menyertakan nama kategori/rekening, misalnya `Pengeluaran 25000 Makanan Tunai makan siang`. Bot meminta konfirmasi sebelum mencatat transaksi.
+7. Untuk memakai bot di grup, tambahkan bot ke grup setelah akun ditautkan lewat chat pribadi. Jalankan `/help` atau `/wisdom@NamaBot` untuk memanggilnya. Di grup bot hanya membagikan konten umum (`/wisdom`, `/wisdomnext`, `/tip`, `/challenge`) dan panduan; saldo, transaksi, anggaran, target, favorit, serta pengaturan tetap hanya tersedia di chat pribadi.
 
 Untuk ringkasan otomatis pemasukan dan pengeluaran hari itu pada pukul 20.00 WIB, aktifkan **Ringkasan pemasukan dan pengeluaran harian (20.00 WIB)** di situs melalui Pengaturan → Preferensi notifikasi. Jadwal Vercel Cron untuk notifikasi berada pada pukul 13.00 UTC (20.00 WIB).
 
 Bot hanya dapat membaca data keuangan setelah ID pengguna Telegram ditautkan. Transaksi dengan bahasa alami harus dikonfirmasi sebelum dicatat. ID pembaruan Telegram dan kunci idempotensi transaksi mencegah pencatatan ganda.
 
 Migration Supabase memasang pembatas laju webhook berbasis basis data. Webhook menolak permintaan tanpa header `X-Telegram-Bot-Api-Secret-Token` dari Telegram.
+
+Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi tidak ditemukan, periksa bahwa deployment production Vercel sudah memakai commit terbaru dan `getWebhookInfo` menunjukkan URL deployment tersebut tepat ke `/api/telegram/webhook`. Jalankan ulang langkah pendaftaran webhook di atas jika URL masih menunjuk ke deployment/domain lama. Command tetap dapat diketik langsung; menu command grup disinkronkan oleh Cron konten harian.
 
 ## Deployment
 
@@ -141,6 +144,7 @@ Migration Supabase memasang pembatas laju webhook berbasis basis data. Webhook m
 - Atur preferensi notifikasi, termasuk ambang pengeluaran besar, peringatan anggaran, pengingat pencatatan harian, ringkasan harian, tagihan, target tabungan, dan deteksi anomali.
 - Hubungkan atau putuskan akun Telegram dari halaman Pengaturan → Telegram.
 - Bot untuk akun tertaut menyediakan `/tutorial`, `/saldo`, `/hariini`, `/mingguini`, `/bulanini`, `/budget`, `/target`, `/transaksi`, `/cari`, `/catat`, `/batal`, `/pengaturan`, dan `/help`.
+- Di grup, bot menanggapi `/help`, `/tutorial`, `/wisdom`, `/wisdomnext`, `/tip`, dan `/challenge`; akun harus ditautkan lewat chat pribadi. Pesan biasa dan command keuangan pribadi tidak dijalankan di grup untuk menjaga privasi.
 - Catat transaksi melalui pesan bahasa Indonesia. Jika kategori atau rekening tidak disebutkan, bot menawarkan pilihan aktif dari akun; transaksi menunggu konfirmasi sebelum disimpan. Transaksi yang mirip meminta konfirmasi tambahan.
 - Setelah pencatatan, tombol Telegram dapat mengurungkan transaksi. Anomali dapat diabaikan atau ditandai telah ditinjau dari website maupun Telegram.
 - Aktifkan preferensi ringkasan harian untuk menerima pemasukan dan pengeluaran hari itu setiap pukul 20.00 WIB.

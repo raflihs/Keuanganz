@@ -343,6 +343,11 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
 
+  if (command) {
+    await reply(chatId, "Perintah tidak dikenali. Ketik /help untuk melihat perintah Finora.");
+    return;
+  }
+
   const [{ data: accounts, error: accountError }, { data: categories, error: categoryError }] = await Promise.all([
     admin.from("accounts").select("id,name").eq("user_id", userId).eq("is_active", true),
     admin.from("categories").select("id,name,type").eq("user_id", userId).eq("is_active", true),
