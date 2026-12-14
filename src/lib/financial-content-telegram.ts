@@ -38,6 +38,7 @@ export async function sendFinancialContent(
   chatId: number,
   contentType: FinancialContentType = "daily_wisdom",
   next = false,
+  options: { interactive?: boolean } = {},
 ) {
   let content: ContentRow | undefined;
   if (next) {
@@ -85,7 +86,7 @@ export async function sendFinancialContent(
         : contentType === "weekly_reflection" ? "🪞 REFLEKSI KEUANGAN MINGGUAN"
           : content.title.toUpperCase();
   const message = `${heading}\n${content.title}\n${content.content}\n\n${content.category} · ${content.content_date}`;
-  await sendTelegramMessage(chatId, message, contentKeyboard(content, Boolean(favorite)));
+  await sendTelegramMessage(chatId, message, options.interactive === false ? undefined : contentKeyboard(content, Boolean(favorite)));
 }
 
 export async function toggleTelegramContentFavorite(admin: AdminClient, userId: string, contentId: string) {

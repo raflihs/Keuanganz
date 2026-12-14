@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatMissingTransactionChoices, hashLinkCode, parseNaturalTransaction, sendTelegramMessage } from "@/lib/telegram";
+import { formatMissingTransactionChoices, getTelegramCommand, hashLinkCode, isTelegramGroupCommandAllowed, parseNaturalTransaction, sendTelegramMessage } from "@/lib/telegram";
 import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
 import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
@@ -126,20 +126,27 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   const telegramUserId = message.from?.id;
   const text = message.text?.trim() ?? "";
   if (!telegramUserId || !text) return;
-  if (message.chat.type !== "private") {
-    await reply(chatId, "Untuk melindungi data keuangan, gunakan Finora melalui chat pribadi dengan bot.");
-    return;
-  }
+  const isGroup = message.chat.type === "group" || message.chat.type === "supergroup";
+  const command = getTelegramCommand(text) ?? "";
+  if (isGroup && !command) return;
 
   if (/^\/start\b/i.test(text)) {
-    await reply(chatId, "Selamat datang di Finora! Hubungkan akun lewat website dengan /hubungkan KODE, lalu gunakan /help untuk daftar perintah.");
+    await reply(chatId, isGroup
+      ? "Finora aktif di grup ini. Untuk konten umum gunakan /wisdom, /tip, atau /challenge. Data saldo dan transaksi hanya tersedia di chat pribadi."
+      : "Selamat datang di Finora! Hubungkan akun lewat website dengan /hubungkan KODE, lalu gunakan /help untuk daftar perintah.");
     return;
   }
   if (/^\/help\b/i.test(text)) {
-    await reply(chatId, "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
+    await reply(chatId, isGroup
+      ? "Perintah umum di grup:\n/wisdom — kata bijak\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan\n/challenge — tantangan menabung\n/tutorial — panduan\n\nPerintah saldo, anggaran, target, transaksi, favorit, dan pengaturan hanya tersedia di chat pribadi untuk menjaga privasi."
+      : "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
     return;
   }
   if (/^\/tutorial\b/i.test(text)) {
+    if (isGroup) {
+      await reply(chatId, "Di grup, Finora hanya membagikan konten umum: /wisdom, /wisdomnext, /tip, dan /challenge. Hubungkan akun melalui chat pribadi bot untuk memakai perintah pribadi seperti /saldo atau /catat.");
+      return;
+    }
     await reply(chatId, [
       "TUTORIAL BOT FINORA",
       "",
@@ -177,6 +184,10 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   if (/^\/hubungkan\b/i.test(text)) {
+    if (isGroup) {
+      await reply(chatId, "Demi keamanan, tautkan akun hanya di chat pribadi dengan bot: buka Pengaturan → Telegram di situs Finora, lalu kirim /hubungkan KODE di chat pribadi.");
+      return;
+    }
     const code = text.split(/\s+/)[1];
     if (!code) { await reply(chatId, "Gunakan format /hubungkan KODE. Buat kode sekali pakai dari Pengaturan → Telegram di situs."); return; }
     const { data: connection, error } = await admin.from("telegram_connections").select("id,user_id").eq("link_code_hash", hashLinkCode(code)).gt("link_code_expires_at", new Date().toISOString()).is("telegram_user_id", null).maybeSingle();
@@ -190,25 +201,31 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
 
+  if (isGroup && !isTelegramGroupCommandAllowed(command)) {
+    await reply(chatId, "Perintah keuangan pribadi hanya bisa digunakan di chat pribadi dengan Finora. Di grup, gunakan /help untuk perintah yang aman.");
+    return;
+  }
+
   const { data: connection, error: connectionError } = await admin.from("telegram_connections").select("user_id").eq("telegram_user_id", telegramUserId).maybeSingle();
   if (connectionError) throw new Error(`Telegram connection lookup failed: ${connectionError.message}`);
   if (!connection) {
-    await reply(chatId, "Akun Telegram ini belum terhubung. Hubungkan terlebih dahulu melalui Pengaturan → Telegram di situs.");
+    await reply(chatId, isGroup
+      ? "Hubungkan akun Finora melalui chat pribadi dengan bot terlebih dahulu. Setelah itu, perintah konten umum dapat digunakan di grup."
+      : "Akun Telegram ini belum terhubung. Hubungkan terlebih dahulu melalui Pengaturan → Telegram di situs.");
     return;
   }
   const userId = connection.user_id;
-  const command = text.split(/\s+/)[0].toLowerCase().replace(/@\w+$/, "");
 
   if (command === "/wisdom" || command === "/wisdomnext") {
-    await sendFinancialContent(admin, userId, chatId, "daily_wisdom", command === "/wisdomnext");
+    await sendFinancialContent(admin, userId, chatId, "daily_wisdom", command === "/wisdomnext", { interactive: !isGroup });
     return;
   }
   if (command === "/tip") {
-    await sendFinancialContent(admin, userId, chatId, "daily_tip");
+    await sendFinancialContent(admin, userId, chatId, "daily_tip", false, { interactive: !isGroup });
     return;
   }
   if (command === "/challenge") {
-    await sendFinancialContent(admin, userId, chatId, "saving_challenge");
+    await sendFinancialContent(admin, userId, chatId, "saving_challenge", false, { interactive: !isGroup });
     return;
   }
   if (command === "/favoritewisdom") {

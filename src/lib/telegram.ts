@@ -8,6 +8,16 @@ export function generateLinkCode() {
   return randomBytes(18).toString("base64url");
 }
 
+export function getTelegramCommand(text: string) {
+  const command = text.trim().split(/\s+/, 1)[0] ?? "";
+  if (!command.startsWith("/")) return null;
+  return command.split("@", 1)[0].toLowerCase();
+}
+
+export function isTelegramGroupCommandAllowed(command: string) {
+  return ["/start", "/help", "/tutorial", "/hubungkan", "/wisdom", "/wisdomnext", "/tip", "/challenge"].includes(command);
+}
+
 export async function sendTelegramMessage(chatId: number | string, text: string, replyMarkup?: object) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Telegram bot is not configured.");
@@ -47,14 +57,22 @@ export async function registerTelegramCommands() {
     { command: "batal", description: "Batalkan input transaksi" },
     { command: "pengaturan", description: "Lihat konfigurasi bot" },
   ];
-  const response = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ commands, scope: { type: "all_private_chats" }, language_code: "id" }),
-  });
-  const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
-  if (!response.ok || result?.ok !== true) {
-    throw new Error(result?.description ?? `Telegram command registration returned HTTP ${response.status}.`);
+  const groupCommands = commands.filter(({ command }) =>
+    isTelegramGroupCommandAllowed(`/${command}`) && command !== "hubungkan",
+  );
+  for (const [scope, scopeCommands] of [
+    [{ type: "all_private_chats" }, commands],
+    [{ type: "all_group_chats" }, groupCommands],
+  ] as const) {
+    const response = await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ commands: scopeCommands, scope, language_code: "id" }),
+    });
+    const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
+    if (!response.ok || result?.ok !== true) {
+      throw new Error(result?.description ?? `Telegram command registration returned HTTP ${response.status}.`);
+    }
   }
   return true;
 }
