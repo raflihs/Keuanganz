@@ -260,10 +260,16 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     const period = command === "/hariini" ? "today" : command === "/mingguini" ? "week" : "month";
     const { start, end } = getPeriodRange(period, now);
     const [{ data: rows, error }, { data: accountRows, error: accountError }] = await Promise.all([
-      admin.from("transactions").select("type,amount,description,occurred_at,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name),transfer_account:accounts!transactions_user_id_transfer_account_id_fkey(name)").eq("user_id", userId).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end).order("occurred_at", { ascending: false }),
+      admin.from("transactions").select("type,amount,description,occurred_at,category_id,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end).order("occurred_at", { ascending: false }),
       admin.from("accounts").select("initial_balance").eq("user_id", userId).eq("is_active", true),
     ]);
     if (error || accountError) throw new Error(`Report query failed: ${error?.message ?? accountError?.message}`);
+    const categoryIds = [...new Set((rows ?? []).map((row) => row.category_id).filter((id): id is string => Boolean(id)))];
+    const { data: categories, error: categoriesError } = categoryIds.length
+      ? await admin.from("categories").select("id,name").eq("user_id", userId).in("id", categoryIds)
+      : { data: [], error: null };
+    if (categoriesError) throw new Error(`Report category lookup failed: ${categoriesError.message}`);
+    const categoryNames = new Map((categories ?? []).map((category) => [category.id, category.name]));
     const income = (rows ?? []).filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0);
     const expense = (rows ?? []).filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0);
     let balance = (accountRows ?? []).reduce((sum, account) => sum + Number(account.initial_balance), 0);
@@ -276,29 +282,28 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     const breakdown = new Map<string, number>();
     for (const row of rows ?? []) {
       if (row.type !== "expense") continue;
-      const joinedCategory = row.category as unknown as { name: string } | { name: string }[] | null;
-      const category = Array.isArray(joinedCategory) ? joinedCategory[0]?.name : joinedCategory?.name;
-      const name = category ?? "Lainnya";
+      const name = (row.category_id && categoryNames.get(row.category_id)) || "Lainnya";
       breakdown.set(name, (breakdown.get(name) ?? 0) + Number(row.amount));
     }
     const title = command === "/hariini" ? "HARI INI" : command === "/mingguini" ? "MINGGU INI" : "BULAN INI";
     let response = `LAPORAN KEUANGAN ${title}\n\nTotal Pemasukan: Rp${income.toLocaleString("id-ID")}\nTotal Pengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus Kas Bersih: Rp${(income - expense).toLocaleString("id-ID")}\nTotal Saldo: Rp${balance.toLocaleString("id-ID")}`;
+    let dailyDetails: DailyReportTransaction[] = [];
     if (command === "/hariini") {
-      const dailyDetails = (rows ?? []).map((row) => {
-        const category = row.category as unknown as { name: string } | { name: string }[] | null;
-        const account = row.account as unknown as { name: string } | { name: string }[] | null;
-        const transferAccount = row.transfer_account as unknown as { name: string } | { name: string }[] | null;
-        return {
-          type: row.type,
-          amount: row.amount,
-          description: row.description,
-          occurred_at: row.occurred_at,
-          category_name: Array.isArray(category) ? category[0]?.name ?? null : category?.name ?? null,
-          account_name: Array.isArray(account) ? account[0]?.name ?? null : account?.name ?? null,
-          transfer_account_name: Array.isArray(transferAccount) ? transferAccount[0]?.name ?? null : transferAccount?.name ?? null,
-        };
-      }) as DailyReportTransaction[];
-      response += `\n\n${formatDailyReportTransactions(dailyDetails)}`;
+      const accountIds = [...new Set((rows ?? []).flatMap((row) => [row.account_id, row.transfer_account_id].filter((id): id is string => Boolean(id))))];
+      const { data: reportAccounts, error: reportAccountsError } = accountIds.length
+        ? await admin.from("accounts").select("id,name").eq("user_id", userId).in("id", accountIds)
+        : { data: [], error: null };
+      if (reportAccountsError) throw new Error(`Report account lookup failed: ${reportAccountsError.message}`);
+      const accountNames = new Map((reportAccounts ?? []).map((account) => [account.id, account.name]));
+      dailyDetails = (rows ?? []).map((row) => ({
+        type: row.type,
+        amount: row.amount,
+        description: row.description,
+        occurred_at: row.occurred_at,
+        category_name: row.category_id ? categoryNames.get(row.category_id) ?? null : null,
+        account_name: accountNames.get(row.account_id) ?? null,
+        transfer_account_name: row.transfer_account_id ? accountNames.get(row.transfer_account_id) ?? null : null,
+      })) as DailyReportTransaction[];
     }
     if (command === "/bulanini") {
       response += "\n\nPENGELUARAN PER KATEGORI";
@@ -309,7 +314,10 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
         { text: "Lihat transaksi", callback_data: "report:transactions" },
         { text: "Bandingkan bulan lalu", callback_data: "report:previous" },
       ], [{ text: "Buka dasbor", url: `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/` }]]);
-    } else await reply(chatId, response);
+    } else {
+      await reply(chatId, response);
+      if (command === "/hariini") await reply(chatId, formatDailyReportTransactions(dailyDetails));
+    }
     return;
   }
   if (command === "/saldo") {
