@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatMissingTransactionChoices, getTelegramCommand, hashLinkCode, isTelegramGroupCommandAllowed, parseNaturalTransaction, sendTelegramMessage } from "@/lib/telegram";
 import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
+import { formatDailyReportTransactions, type DailyReportTransaction } from "@/lib/telegram-report";
 import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
 import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
@@ -259,7 +260,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     const period = command === "/hariini" ? "today" : command === "/mingguini" ? "week" : "month";
     const { start, end } = getPeriodRange(period, now);
     const [{ data: rows, error }, { data: accountRows, error: accountError }] = await Promise.all([
-      admin.from("transactions").select("type,amount,category:categories(name)").eq("user_id", userId).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end),
+      admin.from("transactions").select("type,amount,description,occurred_at,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name),transfer_account:accounts!transactions_user_id_transfer_account_id_fkey(name)").eq("user_id", userId).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end).order("occurred_at", { ascending: false }),
       admin.from("accounts").select("initial_balance").eq("user_id", userId).eq("is_active", true),
     ]);
     if (error || accountError) throw new Error(`Report query failed: ${error?.message ?? accountError?.message}`);
@@ -282,6 +283,23 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     }
     const title = command === "/hariini" ? "HARI INI" : command === "/mingguini" ? "MINGGU INI" : "BULAN INI";
     let response = `LAPORAN KEUANGAN ${title}\n\nTotal Pemasukan: Rp${income.toLocaleString("id-ID")}\nTotal Pengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus Kas Bersih: Rp${(income - expense).toLocaleString("id-ID")}\nTotal Saldo: Rp${balance.toLocaleString("id-ID")}`;
+    if (command === "/hariini") {
+      const dailyDetails = (rows ?? []).map((row) => {
+        const category = row.category as unknown as { name: string } | { name: string }[] | null;
+        const account = row.account as unknown as { name: string } | { name: string }[] | null;
+        const transferAccount = row.transfer_account as unknown as { name: string } | { name: string }[] | null;
+        return {
+          type: row.type,
+          amount: row.amount,
+          description: row.description,
+          occurred_at: row.occurred_at,
+          category_name: Array.isArray(category) ? category[0]?.name ?? null : category?.name ?? null,
+          account_name: Array.isArray(account) ? account[0]?.name ?? null : account?.name ?? null,
+          transfer_account_name: Array.isArray(transferAccount) ? transferAccount[0]?.name ?? null : transferAccount?.name ?? null,
+        };
+      }) as DailyReportTransaction[];
+      response += `\n\n${formatDailyReportTransactions(dailyDetails)}`;
+    }
     if (command === "/bulanini") {
       response += "\n\nPENGELUARAN PER KATEGORI";
       for (const [name, amount] of [...breakdown.entries()].sort((a, b) => b[1] - a[1])) response += `\n- ${name}: Rp${amount.toLocaleString("id-ID")}`;

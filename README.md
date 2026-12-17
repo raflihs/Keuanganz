@@ -146,6 +146,7 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Atur preferensi notifikasi, termasuk ambang pengeluaran besar, peringatan anggaran, pengingat pencatatan harian, ringkasan harian, tagihan, target tabungan, dan deteksi anomali.
 - Hubungkan atau putuskan akun Telegram dari halaman Pengaturan → Telegram.
 - Bot untuk akun tertaut menyediakan `/tutorial`, `/saldo`, `/hariini`, `/mingguini`, `/bulanini`, `/budget`, `/target`, `/transaksi`, `/cari`, `/catat`, `/batal`, `/pengaturan`, dan `/help`.
+- `/hariini` menampilkan pemasukan/pengeluaran hari ini beserta detail transaksi terbaru: waktu WIB, nominal, deskripsi, kategori, rekening, dan rekening tujuan transfer. Daftar dibatasi 20 baris agar muat di Telegram.
 - Di grup, bot menanggapi `/help`, `/tutorial`, `/wisdom`, `/wisdomnext`, `/tip`, dan `/challenge`; akun harus ditautkan lewat chat pribadi. Pesan biasa dan command keuangan pribadi tidak dijalankan di grup untuk menjaga privasi.
 - Catat transaksi melalui pesan bahasa Indonesia. Jika kategori atau rekening tidak disebutkan, bot menawarkan pilihan aktif dari akun; transaksi menunggu konfirmasi sebelum disimpan. Transaksi yang mirip meminta konfirmasi tambahan.
 - Setelah pencatatan, tombol Telegram dapat mengurungkan transaksi. Anomali dapat diabaikan atau ditandai telah ditinjau dari website maupun Telegram.
