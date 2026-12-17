@@ -6,6 +6,7 @@ import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
 import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
 import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
+import { logSystemError } from "@/lib/system-log";
 import {
   isFinancialContentId,
   sendFinancialContent,
@@ -574,6 +575,69 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   }
 }
 
+async function handleLoggedCommand(
+  admin: ReturnType<typeof createAdminClient>,
+  message: Message,
+  updateId: number,
+) {
+  const command = getTelegramCommand(message.text ?? "");
+  const telegramUserId = message.from?.id;
+  if (!command || !telegramUserId) {
+    await handleMessage(admin, message);
+    return;
+  }
+
+  const { data: connection, error: connectionError } = await admin.from("telegram_connections")
+    .select("user_id")
+    .eq("telegram_user_id", telegramUserId)
+    .maybeSingle();
+  if (connectionError) throw new Error(`Telegram command log authorization lookup failed: ${connectionError.message}`);
+  const userId = connection?.user_id;
+  let logId: number | null = null;
+  if (userId) {
+    const { data: log, error } = await admin.from("system_event_logs").upsert({
+      user_id: userId,
+      event_type: "telegram_command",
+      status: "processing",
+      command,
+      channel: message.chat.type,
+      source_id: String(updateId),
+      error_message: null,
+      completed_at: null,
+    }, { onConflict: "user_id,event_type,source_id" }).select("id").single();
+    if (error) {
+      await logSystemError(admin, userId, "telegram_command_log_write", error);
+    } else {
+      logId = log.id;
+    }
+  }
+
+  try {
+    await handleMessage(admin, message);
+  } catch (error) {
+    if (logId !== null && userId) {
+      const { error: updateError } = await admin.from("system_event_logs")
+        .update({
+          status: "failed",
+          error_message: (error instanceof Error ? error.message : "Command gagal diproses.").slice(0, 500),
+          completed_at: new Date().toISOString(),
+        })
+        .eq("id", logId)
+        .eq("user_id", userId);
+      if (updateError) await logSystemError(admin, userId, "telegram_command_log_update", updateError);
+    }
+    throw error;
+  }
+
+  if (logId !== null && userId) {
+    const { error } = await admin.from("system_event_logs")
+      .update({ status: "processed", completed_at: new Date().toISOString() })
+      .eq("id", logId)
+      .eq("user_id", userId);
+    if (error) await logSystemError(admin, userId, "telegram_command_log_update", error);
+  }
+}
+
 export async function POST(request: Request) {
   const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
   const suppliedSecret = request.headers.get("x-telegram-bot-api-secret-token");
@@ -599,7 +663,7 @@ export async function POST(request: Request) {
     if (updateError?.code === "23505") return NextResponse.json({ ok: true });
     if (updateError) throw new Error(`Telegram idempotency check failed: ${updateError.message}`);
     if (update.callback_query) await handleCallback(admin, update.callback_query, update.update_id);
-    else     if (update.message) await handleMessage(admin, update.message);
+    else if (update.message) await handleLoggedCommand(admin, update.message, update.update_id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (admin) {

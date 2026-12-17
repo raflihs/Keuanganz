@@ -75,6 +75,8 @@ Asisten Gemini memerlukan `GEMINI_API_KEY` dari Google AI Studio. Simpan hanya s
 
 Untuk pengingat harian, aktifkan **Pengingat pencatatan harian** di Pengaturan → Preferensi notifikasi; pesan pukul 20.00 WIB akan menyertakan ringkasan dan daftar transaksi yang tercatat hari itu (hingga 10 transaksi terbaru). Jika belum ada transaksi, bot mengingatkan bahwa catatan hari ini masih kosong. Untuk ringkasan total pemasukan/pengeluaran terpisah, aktifkan **Ringkasan pemasukan dan pengeluaran harian (20.00 WIB)**. Jadwal Vercel Cron untuk notifikasi berada pada pukul 13.00 UTC (20.00 WIB).
 
+Bagian **Pengaturan → Log Sistem dan Aktivitas** memiliki dua tab. **Log Sistem** menampilkan status command `/...` Telegram (termasuk channel dan durasi), kegagalan pemrosesan, serta riwayat pengingat dengan jumlah transaksi dan totalnya. Untuk privasi, argumen command dan isi pesan tidak disimpan. **Log Aktivitas** menampilkan pembuatan, perubahan, dan penghapusan data dengan detail sebelum/sesudah. Terapkan migration `supabase/migrations/202612170001_daily_reminder_logs.sql` dan `supabase/migrations/202612170002_system_event_logs.sql`; log hanya dapat dibaca pemilik akun.
+
 Bot hanya dapat membaca data keuangan setelah ID pengguna Telegram ditautkan. Transaksi dengan bahasa alami harus dikonfirmasi sebelum dicatat. ID pembaruan Telegram dan kunci idempotensi transaksi mencegah pencatatan ganda.
 
 Migration Supabase memasang pembatas laju webhook berbasis basis data. Webhook menolak permintaan tanpa header `X-Telegram-Bot-Api-Secret-Token` dari Telegram.

@@ -1,9 +1,18 @@
-type DailyTransaction = {
+export type DailyTransaction = {
   type: "income" | "expense" | "transfer";
   amount: number | string;
   description: string;
   occurred_at: string;
 };
+
+export function summarizeDailyTransactions(transactions: DailyTransaction[]) {
+  return {
+    transaction_count: transactions.length,
+    income_total: transactions.filter((item) => item.type === "income").reduce((sum, item) => sum + Number(item.amount), 0),
+    expense_total: transactions.filter((item) => item.type === "expense").reduce((sum, item) => sum + Number(item.amount), 0),
+    transfer_count: transactions.filter((item) => item.type === "transfer").length,
+  };
+}
 
 function formatAmount(amount: number | string) {
   return `Rp${Number(amount).toLocaleString("id-ID")}`;
@@ -12,9 +21,7 @@ function formatAmount(amount: number | string) {
 export function formatDailyTransactionReminder(transactions: DailyTransaction[]) {
   if (!transactions.length) return "📝 Pengingat pencatatan harian\nBelum ada transaksi yang dicatat hari ini.";
 
-  const income = transactions.filter((item) => item.type === "income").reduce((sum, item) => sum + Number(item.amount), 0);
-  const expense = transactions.filter((item) => item.type === "expense").reduce((sum, item) => sum + Number(item.amount), 0);
-  const transfers = transactions.filter((item) => item.type === "transfer").length;
+  const summary = summarizeDailyTransactions(transactions);
   const lines = transactions.slice(0, 10).map((item) => {
     const time = new Intl.DateTimeFormat("id-ID", {
       timeZone: "Asia/Jakarta",
@@ -30,9 +37,9 @@ export function formatDailyTransactionReminder(transactions: DailyTransaction[])
 
   return [
     "📝 Aktivitas keuangan hari ini",
-    `Pemasukan: ${formatAmount(income)}`,
-    `Pengeluaran: ${formatAmount(expense)}`,
-    `Transfer: ${transfers} transaksi`,
+    `Pemasukan: ${formatAmount(summary.income_total)}`,
+    `Pengeluaran: ${formatAmount(summary.expense_total)}`,
+    `Transfer: ${summary.transfer_count} transaksi`,
     "",
     "Transaksi hari ini:",
     ...lines,

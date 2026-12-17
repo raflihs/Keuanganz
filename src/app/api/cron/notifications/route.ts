@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendTelegramMessage } from "@/lib/telegram";
-import { formatDailyTransactionReminder } from "@/lib/daily-transaction-reminder";
+import { formatDailyTransactionReminder, summarizeDailyTransactions, type DailyTransaction } from "@/lib/daily-transaction-reminder";
+import { logSystemError } from "@/lib/system-log";
 
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -31,17 +32,55 @@ export async function GET(request: Request) {
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (connectionError || transactionError) return NextResponse.json({ error: connectionError?.message ?? transactionError?.message }, { status: 500 });
-    if (!connection?.telegram_chat_id) continue;
+    const dailyTransactions = (transactions ?? []) as DailyTransaction[];
+    const reminderSummary = summarizeDailyTransactions(dailyTransactions);
+    if (!connection?.telegram_chat_id) {
+      if (setting?.daily_reminder) {
+        const { error: logError } = await admin.from("daily_transaction_reminder_logs").upsert({
+          user_id: userId,
+          reminder_date: today,
+          status: "skipped",
+          ...reminderSummary,
+          error_message: "Akun Telegram belum terhubung.",
+          delivered_at: null,
+        }, { onConflict: "user_id,reminder_date" });
+        if (logError) {
+          await logSystemError(admin, userId, "daily_reminder_log_write", logError);
+          return NextResponse.json({ error: logError.message }, { status: 500 });
+        }
+      }
+      continue;
+    }
     const userBills = (bills ?? []).filter((bill) => bill.user_id === userId);
     const messages: string[] = [];
     if (setting?.daily_reminder) {
-      messages.push(formatDailyTransactionReminder((transactions ?? []) as Parameters<typeof formatDailyTransactionReminder>[0]));
+      const message = formatDailyTransactionReminder(dailyTransactions);
+      let status: "sent" | "failed" = "sent";
+      let errorMessage: string | null = null;
+      try {
+        await sendTelegramMessage(connection.telegram_chat_id, message);
+        sent++;
+      } catch (sendError) {
+        status = "failed";
+        errorMessage = sendError instanceof Error ? sendError.message.slice(0, 500) : "Pengiriman Telegram gagal.";
+        console.error(`Daily transaction reminder failed for user ${userId}:`, sendError);
+      }
+      const { error: logError } = await admin.from("daily_transaction_reminder_logs").upsert({
+        user_id: userId,
+        reminder_date: today,
+        status,
+        ...reminderSummary,
+        error_message: errorMessage,
+        delivered_at: status === "sent" ? new Date().toISOString() : null,
+      }, { onConflict: "user_id,reminder_date" });
+      if (logError) {
+        await logSystemError(admin, userId, "daily_reminder_log_write", logError);
+        return NextResponse.json({ error: logError.message }, { status: 500 });
+      }
     }
     const configuredCheckinAtEight = setting?.daily_checkin_enabled && setting.timezone === "Asia/Jakarta" && String(setting.daily_checkin_time).slice(0, 5) === "20:00";
     if (setting?.nightly_summary && !configuredCheckinAtEight) {
-      const income = (transactions ?? []).filter((item) => item.type === "income").reduce((sum, item) => sum + Number(item.amount), 0);
-      const expense = (transactions ?? []).filter((item) => item.type === "expense").reduce((sum, item) => sum + Number(item.amount), 0);
-      messages.push(`📊 Ringkasan keuangan hari ini\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
+      messages.push(`📊 Ringkasan keuangan hari ini\nPemasukan: Rp${reminderSummary.income_total.toLocaleString("id-ID")}\nPengeluaran: Rp${reminderSummary.expense_total.toLocaleString("id-ID")}\nArus kas bersih: Rp${(reminderSummary.income_total - reminderSummary.expense_total).toLocaleString("id-ID")}`);
     }
     if (setting?.bill_reminders && userBills.length) messages.push(`🔔 Tagihan jatuh tempo besok\n${userBills.map((bill) => `${bill.name}: Rp${Number(bill.amount).toLocaleString("id-ID")}`).join("\n")}`);
     for (const message of messages) {
