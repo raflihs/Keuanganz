@@ -121,7 +121,8 @@ async function promptForTransactionDetails(
   await reply(chatId, `Konfirmasi transaksi:\n${data.type === "income" ? "Pemasukan" : "Pengeluaran"} Rp${data.amount.toLocaleString("id-ID")}\nKategori: ${data._category_name ?? "—"}\nRekening: ${data._account_name ?? "—"}\n${data.description}\n\nSimpan transaksi ini?`, [[
     { text: "✅ Simpan transaksi", callback_data: `save:${pendingId}` },
     { text: "❌ Batalkan", callback_data: `cancel:${pendingId}` },
-  ], [{ text: "✏️ Edit", callback_data: `edit:${pendingId}` }]]);
+  ], [{ text: "📎 Tambah nota (opsional)", callback_data: `receipt:${pendingId}` }],
+  [{ text: "✏️ Edit", callback_data: `edit:${pendingId}` }]]);
 }
 
 async function handleMessage(admin: ReturnType<typeof createAdminClient>, message: Message) {
@@ -143,7 +144,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   if (/^\/help\b/i.test(text)) {
     await reply(chatId, isGroup
       ? "Perintah umum di grup:\n/wisdom — kata bijak\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan\n/challenge — tantangan menabung\n/tutorial — panduan\n\nPerintah saldo, anggaran, target, transaksi, favorit, dan pengaturan hanya tersedia di chat pribadi untuk menjaga privasi."
-      : "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
+      : "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/aktivitas — aktivitas keuangan dan transaksi hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
     return;
   }
   if (/^\/tutorial\b/i.test(text)) {
@@ -177,6 +178,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       "/favoritewisdom — lihat kata bijak favorit",
       "/saldo — saldo rekening",
       "/hariini, /mingguini, /bulanini — ringkasan keuangan",
+      "/aktivitas — aktivitas keuangan dan daftar transaksi hari ini",
       "/budget — penggunaan anggaran",
       "/target — target tabungan",
       "/transaksi — transaksi terbaru",
@@ -221,28 +223,44 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   }
   const userId = connection.user_id;
 
-  if (receiptFileId && !text) {
+  if (receiptFileId) {
     const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions")
       .select("id")
       .eq("user_id", userId)
       .eq("telegram_user_id", telegramUserId)
+      .eq("awaiting_receipt", true)
       .gt("expires_at", new Date().toISOString())
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
     if (pendingError) throw new Error(`Pending transaction lookup for receipt failed: ${pendingError.message}`);
-    if (!pending) {
+    let targetPending = pending;
+    if (!targetPending && !text) {
+      const { data: latestPending, error: latestPendingError } = await admin.from("telegram_pending_transactions")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("telegram_user_id", telegramUserId)
+        .gt("expires_at", new Date().toISOString())
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestPendingError) throw new Error(`Pending transaction lookup for receipt failed: ${latestPendingError.message}`);
+      targetPending = latestPending;
+    }
+    if (targetPending) {
+      const { error: receiptError } = await admin.from("telegram_pending_transactions")
+        .update({ receipt_file_id: receiptFileId, awaiting_receipt: false })
+        .eq("id", targetPending.id)
+        .eq("user_id", userId)
+        .eq("telegram_user_id", telegramUserId);
+      if (receiptError) throw new Error(`Pending transaction receipt attachment failed: ${receiptError.message}`);
+      await reply(chatId, "📎 Foto nota ditambahkan. Tekan Simpan transaksi untuk menyimpannya bersama transaksi.");
+      return;
+    }
+    if (!text) {
       await reply(chatId, "Belum ada transaksi yang menunggu konfirmasi. Kirim detail transaksi sebagai caption foto, atau catat transaksi terlebih dahulu lalu kirim fotonya.");
       return;
     }
-    const { error: receiptError } = await admin.from("telegram_pending_transactions")
-      .update({ receipt_file_id: receiptFileId })
-      .eq("id", pending.id)
-      .eq("user_id", userId)
-      .eq("telegram_user_id", telegramUserId);
-    if (receiptError) throw new Error(`Pending transaction receipt attachment failed: ${receiptError.message}`);
-    await reply(chatId, "📎 Foto nota ditambahkan. Tekan Simpan transaksi untuk menyimpannya bersama transaksi.");
-    return;
   }
 
   if (command === "/wisdom" || command === "/wisdomnext") {
@@ -282,9 +300,9 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     await reply(chatId, "Kirim transaksi seperti: `Pengeluaran 25000 Makanan Tunai` atau `Pemasukan 500000 Gaji BCA`.");
     return;
   }
-  if (["/hariini", "/mingguini", "/bulanini"].includes(command)) {
+  if (["/hariini", "/aktivitas", "/mingguini", "/bulanini"].includes(command)) {
     const now = new Date();
-    const period = command === "/hariini" ? "today" : command === "/mingguini" ? "week" : "month";
+    const period = command === "/hariini" || command === "/aktivitas" ? "today" : command === "/mingguini" ? "week" : "month";
     const { start, end } = getPeriodRange(period, now);
     const [{ data: rows, error }, { data: accountRows, error: accountError }] = await Promise.all([
       admin.from("transactions").select("type,amount,description,occurred_at,category_id,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end).order("occurred_at", { ascending: false }),
@@ -312,10 +330,10 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       const name = (row.category_id && categoryNames.get(row.category_id)) || "Lainnya";
       breakdown.set(name, (breakdown.get(name) ?? 0) + Number(row.amount));
     }
-    const title = command === "/hariini" ? "HARI INI" : command === "/mingguini" ? "MINGGU INI" : "BULAN INI";
-    let response = `LAPORAN KEUANGAN ${title}\n\nTotal Pemasukan: Rp${income.toLocaleString("id-ID")}\nTotal Pengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus Kas Bersih: Rp${(income - expense).toLocaleString("id-ID")}\nTotal Saldo: Rp${balance.toLocaleString("id-ID")}`;
+    const title = command === "/aktivitas" ? "📝 AKTIVITAS KEUANGAN HARI INI" : command === "/hariini" ? "HARI INI" : command === "/mingguini" ? "MINGGU INI" : "BULAN INI";
+    let response = `${command === "/aktivitas" ? title : `LAPORAN KEUANGAN ${title}`}\n\nTotal Pemasukan: Rp${income.toLocaleString("id-ID")}\nTotal Pengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus Kas Bersih: Rp${(income - expense).toLocaleString("id-ID")}\nTotal Saldo: Rp${balance.toLocaleString("id-ID")}`;
     let dailyDetails: DailyReportTransaction[] = [];
-    if (command === "/hariini") {
+    if (command === "/hariini" || command === "/aktivitas") {
       const accountIds = [...new Set((rows ?? []).flatMap((row) => [row.account_id, row.transfer_account_id].filter((id): id is string => Boolean(id))))];
       const { data: reportAccounts, error: reportAccountsError } = accountIds.length
         ? await admin.from("accounts").select("id,name").eq("user_id", userId).in("id", accountIds)
@@ -343,7 +361,9 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       ], [{ text: "Buka dasbor", url: `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/` }]]);
     } else {
       await reply(chatId, response);
-      if (command === "/hariini") await reply(chatId, formatDailyReportTransactions(dailyDetails));
+      if (command === "/hariini" || command === "/aktivitas") {
+        await reply(chatId, formatDailyReportTransactions(dailyDetails, command === "/aktivitas" ? "📋 TRANSAKSI HARI INI" : undefined));
+      }
     }
     return;
   }
@@ -448,6 +468,21 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   if (!connection) { await reply(chatId, "Akun Telegram belum terhubung."); return; }
 
   const [action, id, subjectId] = data.split(":");
+  if (action === "receipt" && id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    const { data: pending, error: receiptError } = await admin.from("telegram_pending_transactions")
+      .update({ awaiting_receipt: true })
+      .eq("id", id)
+      .eq("user_id", connection.user_id)
+      .eq("telegram_user_id", telegramUserId)
+      .gt("expires_at", new Date().toISOString())
+      .select("id")
+      .maybeSingle();
+    if (receiptError) throw new Error(`Pending receipt request failed: ${receiptError.message}`);
+    await reply(chatId, pending
+      ? "Kirim foto nota sekarang sebagai pesan berikutnya. Lampiran ini opsional—jika tidak ingin menambahkannya, tekan Simpan transaksi pada konfirmasi."
+      : "Transaksi tidak ditemukan atau konfirmasinya kedaluwarsa.");
+    return;
+  }
   if (action === "wnext" || action === "wtip") {
     await sendFinancialContent(admin, connection.user_id, chatId, action === "wtip" ? "daily_tip" : "daily_wisdom", action === "wnext");
     return;

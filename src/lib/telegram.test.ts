@@ -12,6 +12,7 @@ describe("Telegram group command handling", () => {
     expect(isTelegramGroupCommandAllowed("/help")).toBe(true);
     expect(isTelegramGroupCommandAllowed("/saldo")).toBe(false);
     expect(isTelegramGroupCommandAllowed("/catat")).toBe(false);
+    expect(isTelegramGroupCommandAllowed("/aktivitas")).toBe(false);
     expect(isTelegramGroupCommandAllowed("/favoritewisdom")).toBe(false);
   });
 });

@@ -38,4 +38,8 @@ describe("Telegram daily report details", () => {
     expect(message).not.toContain("Transaksi 21");
     expect(message).toContain("… dan 2 transaksi lainnya.");
   });
+
+  it("supports the activity command's transaction heading", () => {
+    expect(formatDailyReportTransactions([], "📋 TRANSAKSI HARI INI")).toBe("📋 TRANSAKSI HARI INI\nBelum ada transaksi hari ini.");
+  });
 });

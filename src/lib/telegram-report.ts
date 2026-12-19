@@ -8,8 +8,8 @@ export type DailyReportTransaction = {
   transfer_account_name: string | null;
 };
 
-export function formatDailyReportTransactions(transactions: DailyReportTransaction[]) {
-  if (!transactions.length) return "TRANSAKSI HARI INI\nBelum ada transaksi hari ini.";
+export function formatDailyReportTransactions(transactions: DailyReportTransaction[], title = "TRANSAKSI HARI INI") {
+  if (!transactions.length) return `${title}\nBelum ada transaksi hari ini.`;
 
   const lines = transactions.slice(0, 20).map((transaction) => {
     const time = new Intl.DateTimeFormat("id-ID", {
@@ -29,5 +29,5 @@ export function formatDailyReportTransactions(transactions: DailyReportTransacti
   });
   if (transactions.length > lines.length) lines.push(`… dan ${transactions.length - lines.length} transaksi lainnya.`);
 
-  return ["TRANSAKSI HARI INI", ...lines].join("\n");
+  return [title, ...lines].join("\n");
 }
