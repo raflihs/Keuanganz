@@ -10,7 +10,7 @@ import { formatIDR } from "@/lib/finance";
 
 type Account = { id: string; name: string };
 type Category = { id: string; name: string; type: string };
-type Transaction = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; occurred_at: string; status: "active" | "void"; account_id: string; category_id: string | null; transfer_account_id: string | null; payment_method: string | null; notes: string | null; category: { name: string } | null; account: { name: string } | null; tags?: { tag: { name: string } | null }[] };
+type Transaction = { id: string; type: "income" | "expense" | "transfer"; amount: number; description: string; occurred_at: string; status: "active" | "void"; account_id: string; category_id: string | null; transfer_account_id: string | null; payment_method: string | null; notes: string | null; receipt_url: string | null; category: { name: string } | null; account: { name: string } | null; tags?: { tag: { name: string } | null }[] };
 type Payload = { transactions: Transaction[]; accounts: Account[]; categories: Category[]; count: number; pageSize: number };
 
 const fieldClass = "mt-1.5 w-full rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-200 outline-none focus:border-emerald-400/50";
@@ -39,6 +39,8 @@ export function TransactionManager() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [tagsInput, setTagsInput] = useState("");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [editingReceiptUrl, setEditingReceiptUrl] = useState<string | null>(null);
   const [categorySuggestion, setCategorySuggestion] = useState<{ id: string; name: string; source: string; confidence: number; description: string; type: string } | null>(null);
   const [categorySuggestionError, setCategorySuggestionError] = useState<{ description: string; type: string; message: string } | null>(null);
   const form = useForm<import("zod").input<typeof transactionSchema>, unknown, TransactionInput>({
@@ -137,19 +139,30 @@ export function TransactionManager() {
     setError(""); setBusy(true);
     try {
       const tags = tagsInput.split(",").map((tag) => tag.trim()).filter(Boolean);
-      const requestBody = { ...values, ...(tags.length ? { tags } : {}) };
-      let response = await fetch(editingId ? `/api/transactions/${editingId}` : "/api/transactions", { method: editingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(requestBody) });
+      const createRequestBody = (confirmDuplicate = false) => {
+        const requestBody = new FormData();
+        for (const [key, value] of Object.entries(values)) {
+          if (value !== undefined) requestBody.append(key, value === null ? "" : String(value));
+        }
+        if (tags.length) requestBody.append("tags", JSON.stringify(tags));
+        if (receiptFile) requestBody.append("receipt", receiptFile);
+        if (confirmDuplicate) requestBody.append("confirm_possible_duplicate", "true");
+        return requestBody;
+      };
+      let response = await fetch(editingId ? `/api/transactions/${editingId}` : "/api/transactions", { method: editingId ? "PATCH" : "POST", body: createRequestBody() });
       let result = await response.json();
       if (!editingId && response.status === 409 && result.code === "possible_duplicate") {
         const similar = result.similar as { description?: string; amount?: number } | undefined;
         const detail = similar ? `\n\nMirip dengan: ${similar.description ?? "transaksi sebelumnya"} · ${formatIDR(Number(similar.amount ?? 0))}` : "";
         if (!window.confirm(`${result.error ?? "Transaksi ini mirip dengan transaksi sebelumnya."}${detail}\n\nTetap simpan transaksi ini?`)) return;
-        response = await fetch("/api/transactions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...requestBody, confirm_possible_duplicate: true }) });
+        response = await fetch("/api/transactions", { method: "POST", body: createRequestBody(true) });
         result = await response.json();
       }
       if (!response.ok) throw new Error(result.error ?? "Transaksi tidak dapat disimpan.");
       if (result.warning) setError(result.warning);
       setTagsInput("");
+      setReceiptFile(null);
+      setEditingReceiptUrl(null);
       form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" });
       setOpen(false); setEditingId(null); await refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Transaksi tidak dapat disimpan."); }
@@ -173,6 +186,8 @@ export function TransactionManager() {
 
   function edit(item: Transaction) {
     setTagsInput(item.tags?.map(({ tag }) => tag?.name).filter(Boolean).join(", ") ?? "");
+    setReceiptFile(null);
+    setEditingReceiptUrl(item.receipt_url);
     form.reset({
       type: item.type, amount: Number(item.amount), account_id: item.account_id,
       category_id: item.category_id, transfer_account_id: item.transfer_account_id,
@@ -189,7 +204,7 @@ export function TransactionManager() {
   return <div className="space-y-5">
     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div><p className="mb-1 text-sm text-slate-500">Ringkasan / Transaksi</p><h1 className="text-2xl font-semibold">Transaksi</h1><p className="mt-1 text-sm text-slate-400">Catat dan tinjau aktivitas keuangan Anda.</p></div>
-      <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
+      <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); setReceiptFile(null); setEditingReceiptUrl(null); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
     </div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-sm text-rose-300">{error}</p>}
     <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:flex-wrap">
@@ -204,7 +219,7 @@ export function TransactionManager() {
     <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
       <div className="hidden grid-cols-[1.4fr_1fr_1fr_1fr_48px] gap-4 border-b border-[var(--border)] px-5 py-3 text-xs font-medium uppercase tracking-wide text-slate-500 md:grid"><span>Keterangan</span><span>Kategori</span><span>Rekening</span><span>Tanggal</span><span/></div>
       {payload.transactions.length ? payload.transactions.map((item) => <div key={item.id} className="grid gap-2 border-b border-white/[0.05] px-4 py-4 last:border-0 md:grid-cols-[1.4fr_1fr_1fr_1fr_80px] md:items-center md:gap-4 md:px-5">
-        <div><p className="text-sm font-medium text-slate-200">{item.description}</p><p className={`mt-1 text-xs ${item.type === "income" ? "text-emerald-300" : item.type === "expense" ? "text-rose-300" : "text-sky-300"}`}>{transactionTypes[item.type]} · {formatIDR(item.amount)}{item.tags?.map(({ tag }) => tag?.name).filter(Boolean).map((tag) => ` · #${tag}`)}</p></div>
+        <div><p className="text-sm font-medium text-slate-200">{item.description}</p><p className={`mt-1 text-xs ${item.type === "income" ? "text-emerald-300" : item.type === "expense" ? "text-rose-300" : "text-sky-300"}`}>{transactionTypes[item.type]} · {formatIDR(item.amount)}{item.tags?.map(({ tag }) => tag?.name).filter(Boolean).map((tag) => ` · #${tag}`)}{item.receipt_url && <> · <a href={item.receipt_url} target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">Lihat nota</a></>}</p></div>
         <p className="text-xs text-slate-400 md:text-sm">{item.category?.name ?? "—"}</p><p className="text-xs text-slate-400 md:text-sm">{item.account?.name ?? "—"}</p>
         <p className="text-xs text-slate-500">{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(item.occurred_at))}</p>
         <div className="flex gap-1 justify-self-start md:justify-self-end">{showDeleted ? <button title="Pulihkan transaksi" onClick={() => void restore(item.id)} className="rounded-md p-2 text-slate-500 hover:bg-emerald-400/10 hover:text-emerald-300"><RefreshCw size={14}/></button> : <><button title="Ubah transaksi" onClick={() => edit(item)} className="rounded-md p-2 text-slate-500 hover:bg-emerald-400/10 hover:text-emerald-300"><Pencil size={14}/></button><button title="Hapus transaksi" onClick={() => remove(item.id)} className="rounded-md p-2 text-slate-500 hover:bg-rose-400/10 hover:text-rose-300"><Trash2 size={15}/></button></>}</div>
@@ -223,6 +238,7 @@ export function TransactionManager() {
           <label className="text-sm text-slate-300">Metode pembayaran<input {...form.register("payment_method")} className={fieldClass} placeholder="Tunai, kartu debit…"/></label>
           <label className="text-sm text-slate-300 sm:col-span-2">Keterangan<input {...form.register("description")} className={fieldClass} placeholder="Untuk apa transaksi ini?"/>{form.formState.errors.description && <span className="text-xs text-rose-300">Keterangan wajib diisi.</span>}</label>
           <label className="text-sm text-slate-300 sm:col-span-2">Catatan<textarea {...form.register("notes")} rows={2} className={fieldClass} placeholder="Catatan opsional"/></label>
+          <label className="text-sm text-slate-300 sm:col-span-2">Foto nota (opsional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const selected = event.target.files?.[0] ?? null; if (selected && selected.size > 4 * 1024 * 1024) { setError("Foto nota maksimal berukuran 4 MB."); event.target.value = ""; setReceiptFile(null); return; } setError(""); setReceiptFile(selected); }} className={fieldClass}/><span className="mt-1 block text-xs text-slate-500">Format JPEG, PNG, atau WebP, maksimal 4 MB.{editingReceiptUrl ? <> Nota tersimpan: <a href={editingReceiptUrl} target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">lihat foto</a>. Unggah foto baru untuk menggantinya.</> : ""}</span></label>
           <label className="text-sm text-slate-300 sm:col-span-2">Tag<input value={tagsInput} onChange={(event) => setTagsInput(event.target.value)} className={fieldClass} placeholder="Pisahkan tag dengan koma"/></label>
           <div className="flex justify-end gap-2 pt-2 sm:col-span-2"><button type="button" onClick={() => { setOpen(false); setEditingId(null); }} className="rounded-lg px-4 py-2.5 text-sm text-slate-400 hover:bg-white/5">Batal</button><button disabled={busy || payload.accounts.length === 0} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] disabled:opacity-50">{busy ? "Menyimpan…" : editingId ? "Simpan perubahan" : "Simpan transaksi"}</button></div>
           {payload.accounts.length === 0 && <p className="text-xs text-amber-300 sm:col-span-2">Buat rekening terlebih dahulu sebelum menambahkan transaksi.</p>}

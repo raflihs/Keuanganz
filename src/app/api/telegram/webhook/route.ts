@@ -8,6 +8,7 @@ import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
 import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
 import { logSystemError } from "@/lib/system-log";
+import { removeTransactionReceipt, uploadTelegramReceipt } from "@/lib/transaction-receipt";
 import {
   isFinancialContentId,
   sendFinancialContent,
@@ -16,7 +17,7 @@ import {
 } from "@/lib/financial-content-telegram";
 
 type TelegramUser = { id: number };
-type Message = { message_id: number; chat: { id: number; type: string }; from?: TelegramUser; text?: string };
+type Message = { message_id: number; chat: { id: number; type: string }; from?: TelegramUser; text?: string; caption?: string; photo?: { file_id: string; file_size?: number }[] };
 type CallbackQuery = { id: string; from: TelegramUser; data?: string; message?: Message };
 type TelegramUpdate = { update_id: number; message?: Message; callback_query?: CallbackQuery };
 type PendingTransactionData = {
@@ -126,8 +127,9 @@ async function promptForTransactionDetails(
 async function handleMessage(admin: ReturnType<typeof createAdminClient>, message: Message) {
   const chatId = message.chat.id;
   const telegramUserId = message.from?.id;
-  const text = message.text?.trim() ?? "";
-  if (!telegramUserId || !text) return;
+  const text = (message.text ?? message.caption ?? "").trim();
+  const receiptFileId = message.photo?.[message.photo.length - 1]?.file_id;
+  if (!telegramUserId || (!text && !receiptFileId)) return;
   const isGroup = message.chat.type === "group" || message.chat.type === "supergroup";
   const command = getTelegramCommand(text) ?? "";
   if (isGroup && !command) return;
@@ -165,6 +167,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       "Jika kategori atau rekening belum disebutkan, pilih dari tombol yang muncul. Contoh lengkap: Pengeluaran 25000 Makanan Tunai makan siang.",
       "Nominal juga dapat ditulis seperti 25rb atau 1,5 juta. Tanggal otomatis hari ini; tambahkan kata kemarin untuk tanggal sebelumnya.",
       "Periksa ringkasan transaksi lalu tekan Simpan transaksi, Edit, atau Batalkan. Gunakan /batal untuk membatalkan input yang menunggu.",
+      "Nota foto opsional: kirim foto dengan caption berisi transaksi, atau kirim foto setelah transaksi menunggu konfirmasi.",
       "",
       "3. PERINTAH LAIN",
       "/wisdom — kata bijak keuangan hari ini",
@@ -217,6 +220,30 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   const userId = connection.user_id;
+
+  if (receiptFileId && !text) {
+    const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("telegram_user_id", telegramUserId)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (pendingError) throw new Error(`Pending transaction lookup for receipt failed: ${pendingError.message}`);
+    if (!pending) {
+      await reply(chatId, "Belum ada transaksi yang menunggu konfirmasi. Kirim detail transaksi sebagai caption foto, atau catat transaksi terlebih dahulu lalu kirim fotonya.");
+      return;
+    }
+    const { error: receiptError } = await admin.from("telegram_pending_transactions")
+      .update({ receipt_file_id: receiptFileId })
+      .eq("id", pending.id)
+      .eq("user_id", userId)
+      .eq("telegram_user_id", telegramUserId);
+    if (receiptError) throw new Error(`Pending transaction receipt attachment failed: ${receiptError.message}`);
+    await reply(chatId, "📎 Foto nota ditambahkan. Tekan Simpan transaksi untuk menyimpannya bersama transaksi.");
+    return;
+  }
 
   if (command === "/wisdom" || command === "/wisdomnext") {
     await sendFinancialContent(admin, userId, chatId, "daily_wisdom", command === "/wisdomnext", { interactive: !isGroup });
@@ -394,7 +421,9 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   const { data: awaitingEdit, error: awaitingError } = await admin.from("telegram_pending_transactions").select("id").eq("user_id", userId).eq("telegram_user_id", telegramUserId).eq("awaiting_edit", true).gt("expires_at", new Date().toISOString()).maybeSingle();
   if (awaitingError) throw new Error(`Pending edit lookup failed: ${awaitingError.message}`);
   if (awaitingEdit) {
-    const { error: editError } = await admin.from("telegram_pending_transactions").update({ transaction_data: parsedData, awaiting_edit: false }).eq("id", awaitingEdit.id);
+    const { error: editError } = await admin.from("telegram_pending_transactions")
+      .update({ transaction_data: parsedData, awaiting_edit: false, ...(receiptFileId ? { receipt_file_id: receiptFileId } : {}) })
+      .eq("id", awaitingEdit.id);
     if (editError) throw new Error(`Pending transaction edit failed: ${editError.message}`);
     await reply(chatId, "Detail transaksi diperbarui.");
     await promptForTransactionDetails(admin, chatId, userId, awaitingEdit.id, parsedData);
@@ -402,6 +431,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   }
   const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").insert({
     user_id: userId, telegram_user_id: telegramUserId, transaction_data: parsedData,
+    ...(receiptFileId ? { receipt_file_id: receiptFileId } : {}),
   }).select("id").single();
   if (pendingError) throw new Error(`Pending transaction creation failed: ${pendingError.message}`);
   await promptForTransactionDetails(admin, chatId, userId, pending.id, parsedData);
@@ -540,7 +570,7 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   }
 
   if ((action === "save" || action === "force") && id) {
-    const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").select("transaction_data").eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId).gt("expires_at", new Date().toISOString()).maybeSingle();
+    const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions").select("transaction_data,receipt_file_id").eq("id", id).eq("user_id", connection.user_id).eq("telegram_user_id", telegramUserId).gt("expires_at", new Date().toISOString()).maybeSingle();
     if (pendingError) throw new Error(`Pending transaction lookup failed: ${pendingError.message}`);
     if (!pending) { await reply(chatId, "Transaksi tidak ditemukan atau konfirmasinya kedaluwarsa."); return; }
     const parsedTransaction = transactionSchema.safeParse(pending.transaction_data);
@@ -562,9 +592,23 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
         return;
       }
     }
+    const transactionId = crypto.randomUUID();
+    let receiptPath: string | null = null;
+    if (pending.receipt_file_id) {
+      try {
+        receiptPath = await uploadTelegramReceipt(admin, connection.user_id, transactionId, pending.receipt_file_id);
+      } catch (receiptError) {
+        await reply(chatId, receiptError instanceof Error ? `Foto nota tidak dapat disimpan: ${receiptError.message}` : "Foto nota tidak dapat disimpan. Coba kirim ulang fotonya.");
+        throw receiptError;
+      }
+    }
     const { data: inserted, error: insertError } = await admin.from("transactions").insert({
-      ...parsedTransaction.data, user_id: connection.user_id, source: "telegram", idempotency_key: `telegram:${updateId}`,
+      ...parsedTransaction.data, id: transactionId, receipt_path: receiptPath, user_id: connection.user_id, source: "telegram", idempotency_key: `telegram:${updateId}`,
     }).select("id").maybeSingle();
+    if (insertError && receiptPath) {
+      try { await removeTransactionReceipt(admin, receiptPath); }
+      catch (cleanupError) { console.error("Telegram transaction insert failed and receipt cleanup failed:", cleanupError); }
+    }
     if (insertError && insertError.code !== "23505") throw new Error(`Telegram transaction insert failed: ${insertError.message}`);
     if (!insertError && inserted) {
       try {
@@ -606,7 +650,7 @@ async function handleLoggedCommand(
   message: Message,
   updateId: number,
 ) {
-  const command = getTelegramCommand(message.text ?? "");
+  const command = getTelegramCommand(message.text ?? message.caption ?? "");
   const telegramUserId = message.from?.id;
   if (!command || !telegramUserId) {
     await handleMessage(admin, message);

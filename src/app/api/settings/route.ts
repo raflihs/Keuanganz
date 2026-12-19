@@ -57,7 +57,26 @@ export async function PATCH(request: Request) {
   }
   const writes = [];
   if (Object.keys(profile).length) writes.push(supabase.from("profiles").update(profile).eq("user_id", user.id));
-  if (Object.keys(notifications).length) writes.push(supabase.from("notification_preferences").update(notifications).eq("user_id", user.id));
+  if (Object.keys(notifications).length) {
+    const preferenceWrite = async () => {
+      const { data: existing, error: lookupError } = await supabase.from("notification_preferences")
+        .select("user_id").eq("user_id", user.id).maybeSingle();
+      if (lookupError) return { error: lookupError };
+      if (existing) {
+        const { data, error } = await supabase.from("notification_preferences").update(notifications)
+          .eq("user_id", user.id).select("user_id").maybeSingle();
+        if (error || data) return { error };
+      }
+      const { error: insertError } = await supabase.from("notification_preferences")
+        .insert({ user_id: user.id, ...notifications });
+      if (insertError?.code === "23505") {
+        const { error } = await supabase.from("notification_preferences").update(notifications).eq("user_id", user.id);
+        return { error };
+      }
+      return { error: insertError };
+    };
+    writes.push(preferenceWrite());
+  }
   const results = await Promise.all(writes);
   const failure = results.find((result) => result.error);
   if (failure?.error) return NextResponse.json({ error: failure.error.message }, { status: 400 });

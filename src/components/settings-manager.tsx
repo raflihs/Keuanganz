@@ -47,7 +47,19 @@ export function SettingsManager() {
       if (!response.ok) throw new Error(value.error ?? "Pengaturan tidak dapat dimuat.");
       const profile = value.profile ?? { full_name: "", currency: "IDR", timezone: "Asia/Jakarta", appearance: "dark" };
       document.documentElement.dataset.theme = profile.appearance === "system" ? "dark" : profile.appearance;
-      setData({ profile, notifications: { large_expense_threshold: 1000000, ...(value.notifications ?? {}) } });
+      setData({ profile, notifications: {
+        large_expense_threshold: 1000000,
+        daily_wisdom_enabled: true,
+        daily_wisdom_time: "07:00",
+        daily_tip_enabled: true,
+        daily_tip_time: "08:00",
+        daily_checkin_enabled: true,
+        daily_checkin_time: "20:00",
+        weekly_reflection_enabled: true,
+        weekly_reflection_time: "19:00",
+        timezone: "Asia/Jakarta",
+        ...(value.notifications ?? {}),
+      } });
     }).catch((reason) => setError(reason instanceof Error ? reason.message : "Pengaturan tidak dapat dimuat."));
   }, []);
 
