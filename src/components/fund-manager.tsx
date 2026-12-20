@@ -392,6 +392,24 @@ export function FundManager() {
   const expenseCategories = payload.categories.filter((category) => category.type === "expense");
   const totalAllocation = (Number(allocationAmount) || 0) * (Number(installmentCount) || 1);
   const allocationRemaining = selectedTotals?.unallocated ?? 0;
+  const fundFilterControls = <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <input aria-label="Filter sumber dana" value={filters.source} onChange={(event) => setFilters({ ...filters, source: event.target.value })} placeholder="Sumber dana" className={fieldClass}/>
+    <input aria-label="Filter penerima dana" value={filters.recipient} onChange={(event) => setFilters({ ...filters, recipient: event.target.value })} placeholder="Penerima/alokasi" className={fieldClass}/>
+    <div className="grid grid-cols-2 gap-2">
+      <select aria-label="Filter status dana" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className={fieldClass}><option value="">Semua status</option>{["active", "completed", "cancelled"].map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select>
+      <select aria-label="Filter jenis dana" value={filters.fundType} onChange={(event) => setFilters({ ...filters, fundType: event.target.value })} className={fieldClass}><option value="">Semua jenis</option>{Object.entries(fundTypeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+      <input aria-label="Diterima mulai tanggal" type="date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} className={fieldClass}/>
+      <input aria-label="Diterima sampai tanggal" type="date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} className={fieldClass}/>
+    </div>
+    <select aria-label="Filter kategori alokasi" value={filters.categoryId} onChange={(event) => setFilters({ ...filters, categoryId: event.target.value })} className={fieldClass}><option value="">Semua kategori</option>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
+    <button onClick={() => setFilters({ source: "", status: "", fundType: "", from: "", to: "", recipient: "", categoryId: "" })} className="w-full rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-white/5">Hapus filter</button>
+  </div>;
+  const fundCards = filteredFunds.length ? filteredFunds.map((fund) => <button key={fund.id} onClick={() => setSelectedId(fund.id)} className={`w-full rounded-xl border p-4 text-left transition ${selectedFund?.id === fund.id ? "border-emerald-400/40 bg-emerald-400/[0.06]" : "border-[var(--border)] bg-[var(--surface)] hover:border-white/20"}`}>
+    <div className="flex justify-between gap-3"><span className="truncate text-sm font-medium text-slate-100">{fund.name}</span><StatusBadge status={fund.status}/></div>
+    <p className="mt-2 text-xs text-slate-500">{fund.source} · {fundTypeLabels[fund.fund_type] ?? "Lainnya"}</p>
+    <p className="mt-1 font-semibold">{formatIDR(fund.amount_received)}</p>
+    <p className="mt-1 text-[11px] text-slate-500">Diterima {fund.received_at} · {fund.account?.name ?? "Rekening tidak aktif"}</p>
+  </button>) : <div className="rounded-xl border border-dashed border-white/10 px-5 py-10 text-center"><HandCoins className="mx-auto text-slate-600" size={24}/><p className="mt-3 text-sm text-slate-300">{payload.funds.length ? "Tidak ada dana yang cocok" : "Belum ada dana"}</p><p className="mt-1 text-xs text-slate-500">{payload.funds.length ? "Ubah atau hapus filter untuk melihat riwayat lain." : "Catat dana masuk untuk mulai mengatur alokasi."}</p></div>;
 
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -403,6 +421,7 @@ export function FundManager() {
         <button onClick={() => setCreateOpen(!createOpen)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={16}/> Dana baru</button>
       </div>
     </header>
+    {payload.funds.length > 0 && <label className="block text-sm text-slate-300 xl:hidden">Dana yang dibuka<select aria-label="Pilih dana" value={selectedFund?.id ?? ""} onChange={(event) => setSelectedId(event.target.value)} className={fieldClass}>{payload.funds.map((fund) => <option key={fund.id} value={fund.id}>{fund.name} · {formatIDR(fund.amount_received)}</option>)}</select></label>}
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
 
     {createOpen && <form onSubmit={submitCreate} className="grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 md:grid-cols-2 xl:grid-cols-3">
@@ -429,26 +448,14 @@ export function FundManager() {
     </section>
 
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
-      <aside className="space-y-3">
+      <details className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 xl:hidden">
+        <summary className="cursor-pointer text-sm font-medium text-slate-200">Riwayat dana dan filter · {filteredFunds.length}</summary>
+        <div className="mt-3 space-y-3">{fundFilterControls}{fundCards}</div>
+      </details>
+      <aside className="hidden space-y-3 xl:block">
         <h2 className="text-sm font-medium text-slate-300">Riwayat dana</h2>
-        <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-          <input aria-label="Filter sumber dana" value={filters.source} onChange={(event) => setFilters({ ...filters, source: event.target.value })} placeholder="Sumber dana" className={fieldClass}/>
-          <input aria-label="Filter penerima dana" value={filters.recipient} onChange={(event) => setFilters({ ...filters, recipient: event.target.value })} placeholder="Penerima/alokasi" className={fieldClass}/>
-          <div className="grid grid-cols-2 gap-2">
-            <select aria-label="Filter status dana" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className={fieldClass}><option value="">Semua status</option>{["active", "completed", "cancelled"].map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select>
-            <select aria-label="Filter jenis dana" value={filters.fundType} onChange={(event) => setFilters({ ...filters, fundType: event.target.value })} className={fieldClass}><option value="">Semua jenis</option>{Object.entries(fundTypeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
-            <input aria-label="Diterima mulai tanggal" type="date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} className={fieldClass}/>
-            <input aria-label="Diterima sampai tanggal" type="date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} className={fieldClass}/>
-          </div>
-          <select aria-label="Filter kategori alokasi" value={filters.categoryId} onChange={(event) => setFilters({ ...filters, categoryId: event.target.value })} className={fieldClass}><option value="">Semua kategori</option>{payload.categories.filter((category) => category.type === "expense").map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
-          <button onClick={() => setFilters({ source: "", status: "", fundType: "", from: "", to: "", recipient: "", categoryId: "" })} className="w-full rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-white/5">Hapus filter</button>
-        </div>
-        {filteredFunds.length ? filteredFunds.map((fund) => <button key={fund.id} onClick={() => setSelectedId(fund.id)} className={`w-full rounded-xl border p-4 text-left transition ${selectedFund?.id === fund.id ? "border-emerald-400/40 bg-emerald-400/[0.06]" : "border-[var(--border)] bg-[var(--surface)] hover:border-white/20"}`}>
-          <div className="flex justify-between gap-3"><span className="truncate text-sm font-medium text-slate-100">{fund.name}</span><StatusBadge status={fund.status}/></div>
-          <p className="mt-2 text-xs text-slate-500">{fund.source} · {fundTypeLabels[fund.fund_type] ?? "Lainnya"}</p>
-          <p className="mt-1 font-semibold">{formatIDR(fund.amount_received)}</p>
-          <p className="mt-1 text-[11px] text-slate-500">Diterima {fund.received_at} · {fund.account?.name ?? "Rekening tidak aktif"}</p>
-        </button>) : <div className="rounded-xl border border-dashed border-white/10 px-5 py-10 text-center"><HandCoins className="mx-auto text-slate-600" size={24}/><p className="mt-3 text-sm text-slate-300">{payload.funds.length ? "Tidak ada dana yang cocok" : "Belum ada dana"}</p><p className="mt-1 text-xs text-slate-500">{payload.funds.length ? "Ubah atau hapus filter untuk melihat riwayat lain." : "Catat dana masuk untuk mulai mengatur alokasi."}</p></div>}
+        {fundFilterControls}
+        {fundCards}
       </aside>
 
       {selectedFund && selectedTotals ? <section className="min-w-0 space-y-5">

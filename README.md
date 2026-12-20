@@ -100,6 +100,12 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 
 ## Fitur website
 
+### Penggunaan di ponsel
+
+- Finora dapat dipasang sebagai Progressive Web App (PWA) dari browser ponsel. Setelah masuk, gunakan tombol **Pasang aplikasi**; di iPhone/iPad, ikuti petunjuk Safari untuk membagikan halaman lalu memilih **Tambahkan ke Layar Utama**.
+- Navigasi bawah menyediakan akses cepat ke Beranda, Transaksi, Dana, dan Laporan. Menu hamburger tetap menyediakan seluruh halaman lainnya.
+- Tampilan menyesuaikan area aman layar/notch dan ukuran sentuh. PWA memerlukan koneksi internet; data keuangan tidak disalin ke cache offline perangkat.
+
 ### Akun dan dasbor
 
 - Daftar, masuk, keluar, serta pemulihan kata sandi melalui Supabase Auth.

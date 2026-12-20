@@ -32,6 +32,13 @@ const groups: { title: string; links: { href: string; label: string; icon: Lucid
   ]},
 ];
 
+const mobileLinks = [
+  { href: "/", label: "Beranda", icon: LayoutDashboard },
+  { href: "/transactions", label: "Transaksi", icon: ArrowLeftRight },
+  { href: "/funds", label: "Dana", icon: HandCoins },
+  { href: "/reports", label: "Laporan", icon: ChartNoAxesCombined },
+];
+
 function NavContent({ close, features }: { close?: () => void; features: FeaturePreferences }) {
   const pathname = usePathname();
   return (
@@ -64,6 +71,21 @@ function NavContent({ close, features }: { close?: () => void; features: Feature
   );
 }
 
+function MobileNavigation() {
+  const pathname = usePathname();
+  return (
+    <nav aria-label="Navigasi utama" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[var(--border)] bg-[#0c1117]/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
+      {mobileLinks.map(({ href, label, icon: Icon }) => {
+        const active = pathname === href;
+        return <Link key={href} href={href} aria-current={active ? "page" : undefined}
+          className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[10px] font-medium transition ${active ? "text-emerald-300" : "text-slate-500 hover:text-slate-200"}`}>
+          <Icon size={19} strokeWidth={active ? 2.4 : 1.8}/><span>{label}</span>
+        </Link>;
+      })}
+    </nav>
+  );
+}
+
 export function Sidebar() {
   const [open, setOpen] = useState(false);
   const [features, setFeatures] = useState<FeaturePreferences>(defaultFeaturePreferences);
@@ -85,15 +107,16 @@ export function Sidebar() {
   }, []);
   return (
     <>
-      <button aria-label="Buka navigasi" onClick={() => setOpen(true)} className="fixed left-4 top-4 z-40 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-slate-200 lg:hidden"><Menu size={19}/></button>
+      <button aria-label="Buka navigasi" onClick={() => setOpen(true)} className="fixed left-4 top-[calc(1rem+env(safe-area-inset-top))] z-40 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-slate-200 lg:hidden"><Menu size={19}/></button>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border)] bg-[#0c1117] lg:flex"><NavContent features={features}/>{featureError && <p role="status" className="border-t border-[var(--border)] px-4 py-2 text-[10px] text-amber-300">{featureError}</p>}</aside>
       {open && <div className="fixed inset-0 z-50 bg-black/60 lg:hidden" onClick={() => setOpen(false)}>
-        <aside className="flex h-full w-72 flex-col border-r border-[var(--border)] bg-[#0c1117]" onClick={(event) => event.stopPropagation()}>
-          <button aria-label="Tutup navigasi" onClick={() => setOpen(false)} className="absolute right-4 top-4 rounded-lg p-2 text-slate-400"><X size={18}/></button>
+        <aside className="flex h-full w-72 flex-col border-r border-[var(--border)] bg-[#0c1117] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" onClick={(event) => event.stopPropagation()}>
+          <button aria-label="Tutup navigasi" onClick={() => setOpen(false)} className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] rounded-lg p-2 text-slate-400"><X size={18}/></button>
           <NavContent close={() => setOpen(false)} features={features}/>
           {featureError && <p role="status" className="border-t border-[var(--border)] px-4 py-2 text-[10px] text-amber-300">{featureError}</p>}
         </aside>
       </div>}
+      <MobileNavigation/>
     </>
   );
 }
