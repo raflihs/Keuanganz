@@ -91,7 +91,31 @@ export async function GET() {
   const queryError = fundError ?? allocationError ?? scheduleError ?? paymentError ?? returnError ?? activityError ?? accountError ?? categoryError;
   if (queryError) return NextResponse.json({ error: queryError.message }, { status: 500 });
 
-  const paymentBySchedule = new Map((payments ?? []).map((payment) => [payment.schedule_id, payment as Record<string, unknown>]));
+  const paymentTransactionIds = [...new Set((payments ?? []).map((payment) => payment.transaction_id))];
+  const { data: paymentTransactions, error: paymentTransactionError } = paymentTransactionIds.length
+    ? await supabase.from("transactions").select("id,receipt_path").eq("user_id", user.id).in("id", paymentTransactionIds)
+    : { data: [], error: null };
+  if (paymentTransactionError) return NextResponse.json({ error: paymentTransactionError.message }, { status: 500 });
+
+  const paymentReceiptUrlByTransaction = new Map<string, string>();
+  try {
+    const signedReceipts = await Promise.all((paymentTransactions ?? []).map(async (transaction) => {
+      if (!transaction.receipt_path) return null;
+      const { data, error } = await supabase.storage.from("transaction-receipts").createSignedUrl(transaction.receipt_path, 3600);
+      if (error) throw new Error(`Bukti pembayaran tidak dapat dimuat: ${error.message}`);
+      return { transactionId: transaction.id, receiptUrl: data.signedUrl };
+    }));
+    for (const receipt of signedReceipts) {
+      if (receipt) paymentReceiptUrlByTransaction.set(receipt.transactionId, receipt.receiptUrl);
+    }
+  } catch (receiptError) {
+    return NextResponse.json({ error: receiptError instanceof Error ? receiptError.message : "Bukti pembayaran tidak dapat dimuat." }, { status: 500 });
+  }
+
+  const paymentBySchedule = new Map((payments ?? []).map((payment) => [payment.schedule_id, {
+    ...payment as Record<string, unknown>,
+    receipt_url: paymentReceiptUrlByTransaction.get(payment.transaction_id) ?? null,
+  }]));
   const schedulesByAllocation = new Map<string, ScheduleRecord[]>();
   for (const schedule of (schedules ?? []) as ScheduleRecord[]) {
     const items = schedulesByAllocation.get(schedule.allocation_id) ?? [];
