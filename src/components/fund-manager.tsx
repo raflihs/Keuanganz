@@ -188,7 +188,7 @@ export function FundManager() {
     const body = {
       ...values,
       installment_amount: Number(values.installment_amount),
-      installment_count: Number(values.installment_count),
+      installment_count: String(values.frequency) === "once" ? 1 : Number(values.installment_count),
       custom_interval_days: values.custom_interval_days ? Number(values.custom_interval_days) : null,
       category_id: values.category_id || null,
       recipient: values.recipient || null,
@@ -476,7 +476,7 @@ export function FundManager() {
         </article>
 
         {allocationOpen && <form onSubmit={submitAllocation} className="grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:grid-cols-2">
-          <div className="sm:col-span-2"><h3 className="font-medium">Alokasi dana baru</h3><p className="mt-1 text-xs text-slate-500">Buat jadwal per transfer, lalu konfirmasi setiap pembayaran secara terpisah. Sisa belum dialokasikan: {formatIDR(allocationRemaining)}</p></div>
+          <div className="sm:col-span-2"><h3 className="font-medium">Alokasi dana baru</h3><p className="mt-1 text-xs text-slate-500">Buat jadwal per transfer, lalu konfirmasi setiap pembayaran secara terpisah. Bukti foto opsional diunggah saat konfirmasi pembayaran. Sisa belum dialokasikan: {formatIDR(allocationRemaining)}</p></div>
           <label className="text-sm text-slate-300">Nama alokasi<input required name="name" maxLength={120} className={fieldClass} placeholder="Transfer kepada adik"/></label>
           <label className="text-sm text-slate-300">Penerima/tujuan<input name="recipient" maxLength={100} className={fieldClass} placeholder="Adik, PLN, toko"/></label>
           <label className="text-sm text-slate-300">Nominal per pembayaran<input required name="installment_amount" type="number" min="1" step="1" value={allocationAmount} onChange={(event) => setAllocationAmount(event.target.value)} className={fieldClass}/></label>
@@ -540,7 +540,7 @@ export function FundManager() {
         <label className="block text-sm text-slate-300">Rekening sumber<select required name="account_id" defaultValue={selectedFund.account_id} className={fieldClass}>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
         <label className="block text-sm text-slate-300">Tanggal pembayaran<input required name="paid_at" type="datetime-local" defaultValue={localDateTimeValue()} className={fieldClass}/></label>
         <label className="block text-sm text-slate-300">Metode pembayaran<input name="payment_method" maxLength={60} className={fieldClass} placeholder="Transfer, tunai"/></label>
-        <label className="block text-sm text-slate-300">Bukti transaksi (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/></label>
+        <label className="block text-sm text-slate-300">Bukti transfer (foto, opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/></label>
         <label className="block text-sm text-slate-300">Catatan<input name="notes" maxLength={2000} className={fieldClass}/></label>
         <div className="flex justify-end gap-3"><button type="button" onClick={() => setPaymentSchedule(null)} className="px-3 py-2 text-sm text-slate-400">Batal</button><button disabled={busy} className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50">{busy ? "Menyimpan…" : "Konfirmasi dan catat"}</button></div>
       </form>

@@ -29,6 +29,18 @@ describe("fund allocation schedules", () => {
       start_date: "2026-12-20",
     }).success).toBe(false);
   });
+
+  it("creates a single schedule for a valid one-time allocation", () => {
+    const allocation = fundAllocationSchema.parse({
+      name: "Transfer minggu ini",
+      installment_amount: 300000,
+      frequency: "once",
+      installment_count: 1,
+      start_date: "2026-12-20",
+    });
+
+    expect(generateFundScheduleDates(allocation)).toEqual(["2026-12-20"]);
+  });
 });
 
 describe("natural fund input", () => {
