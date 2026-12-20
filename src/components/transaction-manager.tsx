@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { transactionSchema, type TransactionInput } from "@/lib/schemas";
 import { formatIDR } from "@/lib/finance";
+import { parseNaturalTransaction } from "@/lib/natural-transaction";
 
 type Account = { id: string; name: string };
 type Category = { id: string; name: string; type: string };
@@ -41,6 +42,8 @@ export function TransactionManager() {
   const [tagsInput, setTagsInput] = useState("");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [editingReceiptUrl, setEditingReceiptUrl] = useState<string | null>(null);
+  const [quickEntry, setQuickEntry] = useState("");
+  const [quickEntryNotice, setQuickEntryNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   const [categorySuggestion, setCategorySuggestion] = useState<{ id: string; name: string; source: string; confidence: number; description: string; type: string } | null>(null);
   const [categorySuggestionError, setCategorySuggestionError] = useState<{ description: string; type: string; message: string } | null>(null);
   const form = useForm<import("zod").input<typeof transactionSchema>, unknown, TransactionInput>({
@@ -163,6 +166,8 @@ export function TransactionManager() {
       setTagsInput("");
       setReceiptFile(null);
       setEditingReceiptUrl(null);
+      setQuickEntry("");
+      setQuickEntryNotice(null);
       form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" });
       setOpen(false); setEditingId(null); await refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Transaksi tidak dapat disimpan."); }
@@ -201,10 +206,38 @@ export function TransactionManager() {
   const totalPages = Math.max(1, Math.ceil(payload.count / payload.pageSize));
   const categories = payload.categories.filter((category) => category.type === currentType);
 
+  function applyQuickEntry() {
+    setError("");
+    const parsed = parseNaturalTransaction(quickEntry, payload.accounts, payload.categories);
+    if ("error" in parsed) {
+      setQuickEntryNotice({ tone: "warning", text: parsed.error ?? "Input transaksi belum cukup jelas." });
+      return;
+    }
+
+    const { data } = parsed;
+    const account = payload.accounts.find((item) => item.id === data.account_id);
+    const category = payload.categories.find((item) => item.id === data.category_id);
+    form.reset({
+      type: data.type,
+      amount: data.amount,
+      account_id: data.account_id ?? "",
+      category_id: data.category_id,
+      transfer_account_id: null,
+      occurred_at: data.occurred_at,
+      description: data.description || category?.name || "",
+      payment_method: data.payment_method ?? "",
+      notes: data.notes ?? "",
+    });
+    setQuickEntryNotice({
+      tone: account ? "success" : "warning",
+      text: `Terbaca: ${transactionTypes[data.type]} ${formatIDR(data.amount)}${category ? ` · ${category.name}` : ""}${account ? ` · ${account.name}` : " · rekening belum teridentifikasi"}. Periksa formulir sebelum menyimpan.`,
+    });
+  }
+
   return <div className="space-y-5">
     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div><p className="mb-1 text-sm text-slate-500">Ringkasan / Transaksi</p><h1 className="text-2xl font-semibold">Transaksi</h1><p className="mt-1 text-sm text-slate-400">Catat dan tinjau aktivitas keuangan Anda.</p></div>
-      <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); setReceiptFile(null); setEditingReceiptUrl(null); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
+      <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); setReceiptFile(null); setEditingReceiptUrl(null); setQuickEntry(""); setQuickEntryNotice(null); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
     </div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-sm text-rose-300">{error}</p>}
     <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:flex-wrap">
@@ -227,8 +260,16 @@ export function TransactionManager() {
     </div>
     <div className="flex items-center justify-between text-xs text-slate-500"><span>{payload.count ? `Halaman ${page} dari ${totalPages} · ${payload.count} transaksi` : "Tidak ada hasil"}</span><div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="rounded-md border border-white/10 px-3 py-2 text-slate-300 disabled:opacity-40">Sebelumnya</button><button disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)} className="rounded-md border border-white/10 px-3 py-2 text-slate-300 disabled:opacity-40">Berikutnya</button></div></div>
     {open && <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setOpen(false); setEditingId(null); } }}>
-      <div className="my-auto w-full max-w-xl rounded-2xl border border-white/10 bg-[#111820] p-5 shadow-2xl sm:p-7">
+      <div className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-white/10 bg-[#111820] p-5 shadow-2xl sm:p-7">
         <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-semibold">{editingId ? "Ubah transaksi" : "Transaksi baru"}</h2><p className="mt-1 text-xs text-slate-500">Nominal dicatat dalam Rupiah Indonesia.</p></div><button onClick={() => { setOpen(false); setEditingId(null); }} aria-label="Tutup formulir" className="rounded-lg p-2 text-slate-400 hover:bg-white/5"><X size={18}/></button></div>
+        {!editingId && <section className="mb-4 rounded-xl border border-emerald-400/15 bg-emerald-400/[0.04] p-3">
+          <label htmlFor="quick-transaction-input" className="text-sm font-medium text-slate-200">Input cepat</label>
+          <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
+            <textarea id="quick-transaction-input" rows={2} value={quickEntry} onChange={(event) => { setQuickEntry(event.target.value); setQuickEntryNotice(null); }} className={`${fieldClass} mt-0 resize-y`} placeholder="Contoh: Pengeluaran 25rb makan SeaBank"/>
+            <button type="button" onClick={applyQuickEntry} className="rounded-lg border border-emerald-400/25 px-3 py-2 text-sm font-medium text-emerald-200 hover:bg-emerald-400/10 sm:self-end">Isi formulir</button>
+          </div>
+          {quickEntryNotice && <p role="status" className={`mt-2 text-xs ${quickEntryNotice.tone === "success" ? "text-emerald-300" : "text-amber-300"}`}>{quickEntryNotice.text}</p>}
+        </section>}
         <form onSubmit={form.handleSubmit(save)} className="grid gap-4 sm:grid-cols-2">
           <label className="text-sm text-slate-300">Jenis<select {...form.register("type")} className={fieldClass}><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option><option value="transfer">Transfer</option></select></label>
           <label className="text-sm text-slate-300">Nominal (IDR)<input type="number" min="1" step="1" {...form.register("amount")} className={fieldClass}/>{form.formState.errors.amount && <span className="text-xs text-rose-300">Masukkan nominal yang valid.</span>}</label>

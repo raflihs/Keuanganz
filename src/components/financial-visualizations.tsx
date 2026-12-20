@@ -177,8 +177,8 @@ export function FinancialVisualizations() {
   return <section className="space-y-3">
     <div className="flex items-center justify-between"><div><h2 className="text-lg font-medium">Visualisasi keuangan</h2><p className="mt-1 text-xs text-slate-500">Berdasarkan transaksi aktif setahun terakhir.</p></div>{features.custom_dashboard && <p className="hidden items-center gap-1 text-xs text-slate-500 sm:flex"><GripVertical size={13}/> Seret widget untuk mengatur urutannya{saving ? " · menyimpan…" : ""}</p>}</div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-sm text-rose-300">{error}</p>}
-    <div className="grid gap-4 xl:grid-cols-2">
-      {widgets.map(({ id, title, content }) => <article key={id} draggable={features.custom_dashboard} onDragStart={() => setDragged(id)} onDragEnd={() => setDragged(null)} onDragOver={(event) => { if (features.custom_dashboard) event.preventDefault(); }} onDrop={() => void reorder(id)} className={`rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 ${features.custom_dashboard ? "cursor-grab active:cursor-grabbing" : ""}`}>
+    <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+      {widgets.map(({ id, title, content }) => <article key={id} draggable={features.custom_dashboard} onDragStart={() => setDragged(id)} onDragEnd={() => setDragged(null)} onDragOver={(event) => { if (features.custom_dashboard) event.preventDefault(); }} onDrop={() => void reorder(id)} className={`min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 ${features.custom_dashboard ? "cursor-grab active:cursor-grabbing" : ""}`}>
         <div className="mb-4 flex items-center gap-2"><h3 className="font-medium text-slate-100">{title}</h3>{features.custom_dashboard && <GripVertical size={14} className="ml-auto text-slate-600"/>}</div>
         {content}
       </article>)}

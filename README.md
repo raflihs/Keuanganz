@@ -129,6 +129,7 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Tambah, ubah, dan hapus transaksi pemasukan, pengeluaran, atau transfer.
 - Transaksi yang dihapus dapat dilihat dan dipulihkan dari halaman Transaksi.
 - Form transaksi mendukung nominal Rupiah, kategori, rekening, tanggal, metode pembayaran, keterangan, catatan, dan tag.
+- Input cepat dapat mengisi form dari bahasa sehari-hari, misalnya `pengeluaran 25rb makan SeaBank`; periksa hasil deteksi lalu simpan seperti biasa.
 - Foto nota opsional dapat diunggah untuk pemasukan atau pengeluaran melalui form transaksi website, dan dibuka lewat tautan nota pada daftar transaksi. Telegram menerima foto dengan caption berisi transaksi atau foto terpisah saat transaksi menunggu konfirmasi. Foto disimpan di bucket Supabase privat, hanya dapat diakses pemilik transaksi, dengan format JPEG/PNG/WebP dan batas 4 MB.
 - Cari berdasarkan keterangan, filter menurut jenis transaksi/rekening/kategori/rentang tanggal, urutkan terbaru atau terlama, dan jelajahi hasil dengan pagination.
 - Saat pencatatan baru, aplikasi meminta konfirmasi jika menemukan transaksi dengan jenis, nominal, rekening, kategori, dan waktu yang mirip.

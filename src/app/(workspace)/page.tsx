@@ -115,12 +115,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </article>
         ))}
       </section>
-      <section className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
-        <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+      <section className="grid min-w-0 gap-5 xl:grid-cols-[1.65fr_1fr]">
+        <article className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-medium text-slate-100">Arus kas</h2><p className="mt-1 text-xs text-slate-500">Pemasukan dan pengeluaran · 6 bulan terakhir</p></div><DashboardPeriodSelector period={selectedPeriod}/></div>
           <CashflowChart data={chartData}/>
         </article>
-        <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+        <article className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
           <div className="mb-4 flex items-center justify-between"><div><h2 className="font-medium text-slate-100">Transaksi terbaru</h2><p className="mt-1 text-xs text-slate-500">Aktivitas keuangan terkini</p></div><Link href="/transactions" className="text-xs text-emerald-300 hover:text-emerald-200">Lihat semua <ArrowRight className="ml-1 inline" size={13}/></Link></div>
           {transactions.length === 0 ? <div className="grid min-h-56 place-items-center text-center"><div><span className="mx-auto mb-3 grid size-11 place-items-center rounded-full bg-white/[0.04] text-slate-500"><Wallet size={19}/></span><p className="text-sm text-slate-300">Belum ada transaksi</p><p className="mt-1 text-xs text-slate-500">Tambahkan transaksi pertama Anda untuk memulai.</p><Link href="/transactions?new=1" className="mt-3 inline-block text-xs font-medium text-emerald-300">Tambah transaksi</Link></div></div> : <div className="divide-y divide-white/[0.06]">
             {transactions.map((transaction) => <div key={transaction.id} className="flex items-center gap-3 py-3.5">

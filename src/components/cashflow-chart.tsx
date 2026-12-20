@@ -8,7 +8,7 @@ type Point = { label: string; income: number; expense: number };
 export function CashflowChart({ data }: { data: Point[] }) {
   if (!data.length) return <div className="grid h-[250px] place-items-center text-sm text-slate-500">Belum ada data untuk ditampilkan.</div>;
   return (
-    <div className="h-[250px] w-full">
+    <div className="h-[250px] w-full min-w-0">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
           <CartesianGrid stroke="rgba(148,163,184,.1)" strokeDasharray="4 4" vertical={false}/>

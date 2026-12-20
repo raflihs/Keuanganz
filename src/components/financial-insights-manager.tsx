@@ -242,10 +242,10 @@ export function FinancialInsightsManager() {
     </div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
 
-    <section className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
-      <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+    <section className="grid min-w-0 gap-5 xl:grid-cols-[1.4fr_1fr]">
+      <article className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="mb-4"><h2 className="font-medium">Proyeksi saldo</h2><p className="mt-1 text-xs text-slate-500">Arus kas harian rata-rata 90 hari + jadwal transaksi berulang aktif. Rentang menunjukkan ±1 simpangan baku historis.</p>{!forecast.uncertainty_available && <p className="mt-2 text-xs text-amber-300">Rentang ketidakpastian belum dapat dihitung karena belum ada histori transaksi.</p>}</div>
-        <div className="h-64">
+        <div className="h-64 min-w-0">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={forecast.horizons.map((item) => ({ ...item, label: `${item.days} hari` }))}>
               <CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false}/>
@@ -260,7 +260,7 @@ export function FinancialInsightsManager() {
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-4">{forecast.horizons.map((item) => <div key={item.days} className="rounded-lg bg-white/[0.03] p-3"><p className="text-xs text-slate-500">{item.days} hari</p><p className="mt-1 text-sm font-medium text-slate-200">{formatIDR(item.projected_balance)}</p><p className="mt-1 text-[10px] text-slate-500">Jadwal neto {formatIDR(item.scheduled_net)}</p></div>)}</div>
       </article>
-      <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <article className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex items-start justify-between"><div><h2 className="font-medium">Skor kesehatan keuangan</h2><p className="mt-1 text-xs text-slate-500">Skor transparan · data 90 hari terakhir · bobot dinormalisasi pada metrik yang tersedia</p></div><Activity className="text-emerald-300" size={18}/></div>
         <p className={`mt-5 text-5xl font-semibold ${healthColor}`}>{health.score === null ? "—" : health.score}<span className="ml-1 text-base font-normal text-slate-500">/ 100</span></p>
         <div className="mt-5 space-y-3">{health.components.map((item) => <div key={item.key} className="border-t border-white/[0.05] pt-3">
@@ -271,13 +271,13 @@ export function FinancialInsightsManager() {
       </article>
     </section>
 
-    <section className="grid gap-5 xl:grid-cols-2">
-      <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+    <section className="grid min-w-0 gap-5 xl:grid-cols-2">
+      <article className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <h2 className="font-medium">Tren arus kas dan rasio tabungan</h2><p className="mt-1 text-xs text-slate-500">Berdasarkan transaksi aktual hingga enam bulan.</p>
-        <div className="mt-4 h-64">{forecast.monthly_trends.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={forecast.monthly_trends.map((item) => ({ ...item, label: monthLabel(item.month) }))}><CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false}/><XAxis dataKey="label" tick={{ fill: "#82909e", fontSize: 10 }}/><YAxis tick={{ fill: "#82909e", fontSize: 10 }} tickFormatter={(value) => `${Math.round(value / 1000)}k`}/><Tooltip formatter={(value) => formatIDR(Number(value))} contentStyle={chartStyle}/><Bar dataKey="income" name="Pemasukan" fill="#31d6a0" radius={[4,4,0,0]}/><Bar dataKey="expense" name="Pengeluaran" fill="#fb7185" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm text-slate-500">Belum ada data bulanan.</div>}</div>
+        <div className="mt-4 h-64 min-w-0">{forecast.monthly_trends.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={forecast.monthly_trends.map((item) => ({ ...item, label: monthLabel(item.month) }))}><CartesianGrid stroke="rgba(148,163,184,.1)" vertical={false}/><XAxis dataKey="label" tick={{ fill: "#82909e", fontSize: 10 }}/><YAxis tick={{ fill: "#82909e", fontSize: 10 }} tickFormatter={(value) => `${Math.round(value / 1000)}k`}/><Tooltip formatter={(value) => formatIDR(Number(value))} contentStyle={chartStyle}/><Bar dataKey="income" name="Pemasukan" fill="#31d6a0" radius={[4,4,0,0]}/><Bar dataKey="expense" name="Pengeluaran" fill="#fb7185" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm text-slate-500">Belum ada data bulanan.</div>}</div>
         <div className="mt-3 flex flex-wrap gap-2">{forecast.monthly_trends.map((item) => <span key={item.month} className="rounded-full bg-white/[0.04] px-2.5 py-1 text-xs text-slate-400">{monthLabel(item.month)}: {item.saving_rate === null ? "rasio N/A" : `${item.saving_rate.toFixed(1)}% tabungan`}</span>)}</div>
       </article>
-      <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <article className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <h2 className="font-medium">Kategori pengeluaran terbesar</h2><p className="mt-1 text-xs text-slate-500">Akumulasi aktual dari transaksi 180 hari terakhir.</p>
         {forecast.top_expense_categories.length ? <div className="mt-5 space-y-4">{forecast.top_expense_categories.map((item, index) => <div key={item.name}><div className="flex justify-between gap-3 text-sm"><span className="text-slate-300">{index + 1}. {item.name}</span><span className="text-slate-400">{formatIDR(item.amount)}</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full rounded-full bg-rose-400" style={{ width: `${Math.min(100, item.amount / forecast.top_expense_categories[0].amount * 100)}%` }}/></div></div>)}</div> : <p className="mt-6 text-sm text-slate-500">Belum ada pengeluaran berkategori.</p>}
         <div className="mt-6 border-t border-white/[0.06] pt-4"><h3 className="text-sm font-medium">Estimasi target tabungan</h3>{forecast.savings_goal_forecasts.length ? <div className="mt-3 space-y-3">{forecast.savings_goal_forecasts.map((goal) => <div key={goal.id} className="flex items-center justify-between gap-3 text-sm"><div><p className="text-slate-300">{goal.name}</p><p className="text-xs text-slate-500">Rata-rata setoran {formatIDR(goal.daily_contribution_average)}/hari</p></div><p className="text-right text-xs text-emerald-300">{goal.estimated_completion_date ? `Perkiraan ${goal.estimated_completion_date}` : "Belum cukup riwayat setoran"}</p></div>)}</div> : <p className="mt-3 text-xs text-slate-500">Tidak ada target aktif.</p>}</div>

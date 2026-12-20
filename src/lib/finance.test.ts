@@ -49,6 +49,21 @@ describe("Telegram transaction parser", () => {
     }
   });
 
+  it("parses shorthand amounts, categories, and accounts for quick web entry", () => {
+    const result = parseNaturalTransaction(
+      "pengeluaran 25rb makan seabank",
+      [{ id: "seabank-id", name: "SeaBank" }],
+      [{ id: "food-id", name: "Makanan", type: "expense" }],
+    );
+
+    expect("data" in result && result.data).toMatchObject({
+      type: "expense",
+      amount: 25000,
+      account_id: "seabank-id",
+      category_id: "food-id",
+    });
+  });
+
   describe("Telegram transaction detail prompts", () => {
     it("names the single available account when the account is missing", () => {
       expect(formatMissingTransactionChoices("account", ["SeaBank"], "expense"))
