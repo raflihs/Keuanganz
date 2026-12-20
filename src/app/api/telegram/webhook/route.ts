@@ -9,6 +9,7 @@ import { sendTransactionNotifications } from "@/lib/transaction-notifications";
 import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
 import { logSystemError } from "@/lib/system-log";
 import { removeTransactionReceipt, uploadTelegramReceipt } from "@/lib/transaction-receipt";
+import { getJakartaDate, generateFundScheduleDates, fundAllocationSchema, fundCreateSchema, fundTypeLabels, fundFrequencyLabels, parseNaturalFund, type ParsedNaturalFund } from "@/lib/fund-schema";
 import {
   isFinancialContentId,
   sendFinancialContent,
@@ -34,6 +35,12 @@ type PendingTransactionData = {
   _account_options?: string[];
   _category_name?: string;
   _account_name?: string;
+};
+type PendingFundData = ParsedNaturalFund & {
+  id: string;
+  account_options?: string[];
+  receipt_file_id?: string;
+  receipt_path?: string;
 };
 
 async function reply(chatId: number, text: string, inlineKeyboard?: object[][]) {
@@ -72,6 +79,134 @@ function parsePendingTransaction(value: unknown): PendingTransactionData | null 
     ...(typeof data._category_name === "string" ? { _category_name: data._category_name } : {}),
     ...(typeof data._account_name === "string" ? { _account_name: data._account_name } : {}),
   };
+}
+
+function parsePendingFund(value: unknown): PendingFundData | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  if (typeof data.id !== "string" || typeof data.name !== "string" || typeof data.source !== "string" ||
+    typeof data.amount_received !== "number" || typeof data.received_at !== "string" ||
+    typeof data.account_id !== "string" || typeof data.fund_type !== "string" ||
+    typeof data.purpose !== "string" || !Array.isArray(data.allocations)) return null;
+  const fund = fundCreateSchema.safeParse({
+    name: data.name,
+    source: data.source,
+    amount_received: data.amount_received,
+    received_at: data.received_at,
+    account_id: data.account_id,
+    fund_type: data.fund_type,
+    purpose: data.purpose,
+    counts_as_income: data.counts_as_income === true,
+    income_category_id: typeof data.income_category_id === "string" ? data.income_category_id : null,
+    notes: typeof data.notes === "string" ? data.notes : null,
+  });
+  if (!fund.success) return null;
+  const allocations: PendingFundData["allocations"] = [];
+  for (const rawAllocation of data.allocations) {
+    if (!rawAllocation || typeof rawAllocation !== "object" || Array.isArray(rawAllocation)) return null;
+    const raw = rawAllocation as Record<string, unknown>;
+    const allocation = fundAllocationSchema.safeParse(raw);
+    if (!allocation.success || !Array.isArray(raw.dates) || raw.dates.some((date) => typeof date !== "string")) return null;
+    try {
+      if (JSON.stringify(raw.dates) !== JSON.stringify(generateFundScheduleDates(allocation.data))) return null;
+    } catch { return null; }
+    allocations.push({
+      ...allocation.data,
+      recipient: allocation.data.recipient ?? null,
+      custom_interval_days: allocation.data.custom_interval_days ?? null,
+      dates: raw.dates as string[],
+    });
+  }
+  const accountOptions = Array.isArray(data.account_options)
+    ? data.account_options.filter((item): item is string => typeof item === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item))
+    : undefined;
+  return {
+    ...fund.data,
+    counts_as_income: false,
+    allocations,
+    id: data.id,
+    ...(accountOptions?.length ? { account_options: accountOptions } : {}),
+    ...(typeof data.receipt_file_id === "string" ? { receipt_file_id: data.receipt_file_id } : {}),
+    ...(typeof data.receipt_path === "string" ? { receipt_path: data.receipt_path } : {}),
+  };
+}
+
+async function promptForFund(
+  admin: ReturnType<typeof createAdminClient>,
+  chatId: number,
+  userId: string,
+  pendingId: string,
+  fund: PendingFundData,
+) {
+  const shortId = compactUuid(pendingId);
+  if (!fund.account_id) {
+    const optionIds = fund.account_options ?? [];
+    if (!optionIds.length) {
+      await reply(chatId, "Tidak ada rekening aktif untuk mengaitkan dana. Tambahkan rekening di website Finora.");
+      return;
+    }
+    const { data: accounts, error } = await admin.from("accounts").select("id,name")
+      .eq("user_id", userId).eq("is_active", true).in("id", optionIds);
+    if (error) throw new Error(`Fund account choices lookup failed: ${error.message}`);
+    const byId = new Map((accounts ?? []).map((account) => [account.id, account.name]));
+    const choices = optionIds.map((id, index) => ({ id, index })).filter(({ id }) => byId.has(id));
+    if (!choices.length) {
+      await reply(chatId, "Belum ada rekening aktif. Tambahkan rekening di Finora lalu ulangi pembuatan dana.");
+      return;
+    }
+    await reply(chatId, "Pilih rekening tempat dana diterima:", choices.map(({ id, index }) => [
+      { text: byId.get(id)!, callback_data: `facc:${shortId}:${index}` },
+    ]));
+    return;
+  }
+  const allocated = fund.allocations.reduce((sum, allocation) => sum + allocation.installment_amount * allocation.installment_count, 0);
+  const lines = fund.allocations.map((allocation) => `• ${allocation.name}: Rp${(allocation.installment_amount * allocation.installment_count).toLocaleString("id-ID")} (${allocation.installment_count} × Rp${allocation.installment_amount.toLocaleString("id-ID")} · ${fundFrequencyLabels[allocation.frequency]})`);
+  const receiptButton = fund.receipt_file_id
+    ? []
+    : [[{ text: "📎 Tambah bukti (opsional)", callback_data: `freceipt:${pendingId}` }]];
+  await reply(chatId,
+    `Konfirmasi pengelolaan dana\n\nNama: ${fund.name}\nSumber: ${fund.source}\nJenis: ${fundTypeLabels[fund.fund_type]}\nDana diterima: Rp${fund.amount_received.toLocaleString("id-ID")}\nTotal alokasi: Rp${allocated.toLocaleString("id-ID")}\nBelum dialokasikan: Rp${(fund.amount_received - allocated).toLocaleString("id-ID")}\n\n${lines.join("\n")}\n\nDana titipan tidak dicatat sebagai pendapatan pribadi. Simpan pengelolaan ini?`,
+    [
+      [{ text: "✅ Simpan dana", callback_data: `fsave:${pendingId}` }, { text: "❌ Batalkan", callback_data: `fcancel:${pendingId}` }],
+      ...receiptButton,
+    ],
+  );
+}
+
+async function createPendingFundDraft(
+  admin: ReturnType<typeof createAdminClient>,
+  chatId: number,
+  telegramUserId: number,
+  userId: string,
+  text: string,
+) {
+  const { data: accounts, error } = await admin.from("accounts").select("id,name")
+    .eq("user_id", userId).eq("is_active", true).order("name");
+  if (error) throw new Error(`Fund account lookup failed: ${error.message}`);
+  if (!accounts?.length) {
+    await reply(chatId, "Tambahkan rekening aktif di website Finora terlebih dahulu agar dana dapat dikaitkan dengan saldo yang benar.");
+    return;
+  }
+  const parsed = parseNaturalFund(text, "", getJakartaDate());
+  if ("error" in parsed) {
+    await reply(chatId, parsed.error);
+    return;
+  }
+  const matchingAccounts = accounts.filter((account) => text.toLowerCase().includes(account.name.toLowerCase()));
+  const accountId = matchingAccounts.length === 1 ? matchingAccounts[0].id : accounts.length === 1 ? accounts[0].id : "";
+  const fund: PendingFundData = {
+    ...parsed,
+    id: crypto.randomUUID(),
+    account_id: accountId,
+    ...(!accountId ? { account_options: accounts.map((account) => account.id) } : {}),
+  };
+  const { data: pending, error: pendingError } = await admin.from("telegram_pending_funds").insert({
+    user_id: userId,
+    telegram_user_id: telegramUserId,
+    fund_data: fund,
+  }).select("id").single();
+  if (pendingError) throw new Error(`Pending Telegram fund creation failed: ${pendingError.message}`);
+  await promptForFund(admin, chatId, userId, pending.id, fund);
 }
 
 async function promptForTransactionDetails(
@@ -144,7 +279,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   if (/^\/help\b/i.test(text)) {
     await reply(chatId, isGroup
       ? "Perintah umum di grup:\n/wisdom — kata bijak\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan\n/challenge — tantangan menabung\n/tutorial — panduan\n\nPerintah saldo, anggaran, target, transaksi, favorit, dan pengaturan hanya tersedia di chat pribadi untuk menjaga privasi."
-      : "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/aktivitas — aktivitas keuangan dan transaksi hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
+      : "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/aktivitas — aktivitas keuangan dan transaksi hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/dana — lihat dana yang dikelola\n/dana_baru — buat dana baru dengan bahasa alami\n/alokasi — lihat alokasi dana\n/jadwal_dana — lihat pembayaran mendatang\n/riwayat_dana — lihat riwayat penggunaan\n/sisa_dana — lihat saldo dana yang tersisa\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
     return;
   }
   if (/^\/tutorial\b/i.test(text)) {
@@ -181,6 +316,10 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       "/aktivitas — aktivitas keuangan dan daftar transaksi hari ini",
       "/budget — penggunaan anggaran",
       "/target — target tabungan",
+      "/dana — dana yang dikelola",
+      "/dana_baru — buat pengelolaan dana dengan konfirmasi",
+      "/alokasi, /jadwal_dana — alokasi dan jadwal pembayaran",
+      "/riwayat_dana, /sisa_dana — riwayat dan saldo dana",
       "/transaksi — transaksi terbaru",
       "/cari kata kunci — cari transaksi",
       "/pengaturan — preferensi bot",
@@ -223,7 +362,42 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   }
   const userId = connection.user_id;
 
+  const isFundCommand = command === "/dana_baru";
+  const isNaturalFundText = !command && /\bmenerima\b/i.test(text) && /\b(?:alokasi|pengelolaan dana|titipan)\b/i.test(text);
+  if (isFundCommand || isNaturalFundText) {
+    const fundText = isFundCommand ? text.replace(/^\/dana_baru(?:@\w+)?\s*/i, "").trim() : text;
+    if (!fundText) {
+      await reply(chatId, "Kirim rincian dana setelah /dana_baru. Contoh:\n/dana_baru Saya menerima uang dari ibu sebesar 1.400.000. Transfer adik 300 ribu setiap minggu selama 4 minggu, listrik 150 ribu, transfer lainnya 50 ribu.");
+      return;
+    }
+    await createPendingFundDraft(admin, chatId, telegramUserId, userId, fundText);
+    return;
+  }
+
   if (receiptFileId) {
+    const { data: pendingFund, error: pendingFundError } = await admin.from("telegram_pending_funds")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("telegram_user_id", telegramUserId)
+      .eq("awaiting_receipt", true)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (pendingFundError) throw new Error(`Pending fund receipt lookup failed: ${pendingFundError.message}`);
+    if (pendingFund) {
+      const { error: fundReceiptError } = await admin.from("telegram_pending_funds")
+        .update({ receipt_file_id: receiptFileId, awaiting_receipt: false })
+        .eq("id", pendingFund.id)
+        .eq("user_id", userId)
+        .eq("telegram_user_id", telegramUserId);
+      if (fundReceiptError) throw new Error(`Pending fund receipt attachment failed: ${fundReceiptError.message}`);
+      await reply(chatId, "📎 Bukti penerimaan dana ditambahkan. Tekan salah satu tombol untuk menyimpan atau membatalkan.", [[
+        { text: "✅ Simpan dana", callback_data: `fsave:${pendingFund.id}` },
+        { text: "❌ Batalkan", callback_data: `fcancel:${pendingFund.id}` },
+      ]]);
+      return;
+    }
     const { data: pending, error: pendingError } = await admin.from("telegram_pending_transactions")
       .select("id")
       .eq("user_id", userId)
@@ -293,7 +467,9 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   if (command === "/batal") {
     const { error } = await admin.from("telegram_pending_transactions").delete().eq("user_id", userId).eq("telegram_user_id", telegramUserId);
     if (error) throw new Error(`Pending transaction cancellation failed: ${error.message}`);
-    await reply(chatId, "Input transaksi yang menunggu konfirmasi telah dibatalkan.");
+    const { error: fundError } = await admin.from("telegram_pending_funds").delete().eq("user_id", userId).eq("telegram_user_id", telegramUserId);
+    if (fundError) throw new Error(`Pending fund cancellation failed: ${fundError.message}`);
+    await reply(chatId, "Input transaksi dan dana yang menunggu konfirmasi telah dibatalkan.");
     return;
   }
   if (command === "/catat" && text.split(/\s+/).length === 1) {
@@ -318,11 +494,18 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     const income = (rows ?? []).filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0);
     const expense = (rows ?? []).filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0);
     let balance = (accountRows ?? []).reduce((sum, account) => sum + Number(account.initial_balance), 0);
-    const { data: allTransactions, error: allError } = await admin.from("transactions").select("type,amount").eq("user_id", userId).eq("status", "active");
-    if (allError) throw new Error(`Balance query failed: ${allError.message}`);
+    const [{ data: allTransactions, error: allError }, { data: fundReceipts, error: fundReceiptError }] = await Promise.all([
+      admin.from("transactions").select("id,type,amount").eq("user_id", userId).eq("status", "active"),
+      admin.from("managed_funds").select("amount_received,income_transaction_id").eq("user_id", userId),
+    ]);
+    if (allError || fundReceiptError) throw new Error(`Balance query failed: ${allError?.message ?? fundReceiptError?.message}`);
     for (const row of allTransactions ?? []) {
       if (row.type === "income") balance += Number(row.amount);
       if (row.type === "expense") balance -= Number(row.amount);
+    }
+    const activeIncomeIds = new Set((allTransactions ?? []).filter((row) => row.type === "income").map((row) => row.id));
+    for (const fund of fundReceipts ?? []) {
+      if (!fund.income_transaction_id || !activeIncomeIds.has(fund.income_transaction_id)) balance += Number(fund.amount_received);
     }
     const breakdown = new Map<string, number>();
     for (const row of rows ?? []) {
@@ -368,14 +551,18 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   if (command === "/saldo") {
-    const [{ data: accounts, error }, { data: transactions, error: txError }] = await Promise.all([
+    const [{ data: accounts, error }, { data: transactions, error: txError }, { data: funds, error: fundError }] = await Promise.all([
       admin.from("accounts").select("id,name,type,initial_balance").eq("user_id", userId).eq("is_active", true),
-      admin.from("transactions").select("type,amount,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active"),
+      admin.from("transactions").select("id,type,amount,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active"),
+      admin.from("managed_funds").select("account_id,amount_received,income_transaction_id").eq("user_id", userId),
     ]);
-    if (error || txError) throw new Error(`Account balance lookup failed: ${error?.message ?? txError?.message}`);
+    if (error || txError || fundError) throw new Error(`Account balance lookup failed: ${error?.message ?? txError?.message ?? fundError?.message}`);
+    const activeIncomeIds = new Set((transactions ?? []).filter((transaction) => transaction.type === "income").map((transaction) => transaction.id));
     const balances = (accounts ?? []).map((account) => ({
       name: account.name,
-      balance: calculateAccountBalance(account.initial_balance, account.id, transactions ?? []),
+      balance: calculateAccountBalance(account.initial_balance, account.id, transactions ?? [])
+        + (funds ?? []).filter((fund) => fund.account_id === account.id && (!fund.income_transaction_id || !activeIncomeIds.has(fund.income_transaction_id)))
+          .reduce((sum, fund) => sum + Number(fund.amount_received), 0),
     }));
     await reply(chatId, `SALDO REKENING\n${balances.map((account) => `${account.name}: Rp${account.balance.toLocaleString("id-ID")}`).join("\n") || "Belum ada rekening."}\n\nTotal: Rp${balances.reduce((total, account) => total + account.balance, 0).toLocaleString("id-ID")}`);
     return;
@@ -414,6 +601,63 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     const { data, error } = await admin.from("savings_goals").select("name,current_amount,target_amount,status").eq("user_id", userId).eq("status", "active");
     if (error) throw new Error(`Savings goal lookup failed: ${error.message}`);
     await reply(chatId, (data ?? []).map((goal) => `${goal.name}: Rp${Number(goal.current_amount).toLocaleString("id-ID")} / Rp${Number(goal.target_amount).toLocaleString("id-ID")} (${Math.round(Number(goal.current_amount) / Number(goal.target_amount) * 100)}%)`).join("\n") || "Belum ada target tabungan aktif.");
+    return;
+  }
+
+  if (["/dana", "/alokasi", "/jadwal_dana", "/riwayat_dana", "/sisa_dana"].includes(command)) {
+    const [
+      { data: funds, error: fundError },
+      { data: allocations, error: allocationError },
+      { data: schedules, error: scheduleError },
+      { data: payments, error: paymentError },
+      { data: returns, error: returnError },
+    ] = await Promise.all([
+      admin.from("managed_funds").select("id,name,source,amount_received,status").eq("user_id", userId).order("received_at", { ascending: false }).limit(100),
+      admin.from("fund_allocations").select("id,fund_id,name,recipient,total_amount,status").eq("user_id", userId).order("created_at", { ascending: false }).limit(300),
+      admin.from("fund_payment_schedules").select("id,fund_id,allocation_id,installment_number,scheduled_amount,due_date,status").eq("user_id", userId).order("due_date").limit(500),
+      admin.from("fund_payment_records").select("fund_id,allocation_id,schedule_id,amount_actual,paid_at,transaction_id").eq("user_id", userId).order("paid_at", { ascending: false }).limit(500),
+      admin.from("fund_returns").select("fund_id,amount,returned_at").eq("user_id", userId).order("returned_at", { ascending: false }).limit(300),
+    ]);
+    const dataError = fundError ?? allocationError ?? scheduleError ?? paymentError ?? returnError;
+    if (dataError) throw new Error(`Telegram fund report lookup failed: ${dataError.message}`);
+    const fundRows = funds ?? [];
+    const allocationRows = allocations ?? [];
+    const scheduleRows = schedules ?? [];
+    const paymentRows = payments ?? [];
+    const returnRows = returns ?? [];
+    const fundNames = new Map(fundRows.map((fund) => [fund.id, fund.name]));
+    const allocationNames = new Map(allocationRows.map((allocation) => [allocation.id, allocation.name]));
+    const usedForFund = (fundId: string) => paymentRows.filter((item) => item.fund_id === fundId).reduce((sum, item) => sum + Number(item.amount_actual), 0);
+    const returnedForFund = (fundId: string) => returnRows.filter((item) => item.fund_id === fundId).reduce((sum, item) => sum + Number(item.amount), 0);
+    if (command === "/alokasi") {
+      const lines = allocationRows.filter((allocation) => allocation.status !== "cancelled").slice(0, 15).map((allocation) => {
+        const relatedSchedules = scheduleRows.filter((schedule) => schedule.allocation_id === allocation.id);
+        const paid = relatedSchedules.filter((schedule) => schedule.status === "paid").length;
+        return `${allocation.name} · ${fundNames.get(allocation.fund_id) ?? "Dana"}\n${allocation.recipient ? `Penerima: ${allocation.recipient} · ` : ""}Rp${Number(allocation.total_amount).toLocaleString("id-ID")} · ${paid}/${relatedSchedules.length} selesai`;
+      });
+      await reply(chatId, `ALOKASI DANA\n\n${lines.join("\n\n") || "Belum ada alokasi dana."}`);
+      return;
+    }
+    if (command === "/jadwal_dana") {
+      const today = getJakartaDate();
+      const rows = scheduleRows.filter((schedule) => !["paid", "cancelled"].includes(schedule.status)).slice(0, 12);
+      await reply(chatId, `JADWAL PEMBAYARAN DANA\n\n${rows.map((schedule) => `${schedule.due_date < today ? "⚠️ Terlambat" : schedule.due_date === today ? "📍 Hari ini" : "🗓"} ${schedule.due_date} · ${allocationNames.get(schedule.allocation_id) ?? "Alokasi"}\n${fundNames.get(schedule.fund_id) ?? "Dana"} · Rp${Number(schedule.scheduled_amount).toLocaleString("id-ID")}`).join("\n\n") || "Tidak ada jadwal pembayaran tertunda."}`);
+      return;
+    }
+    if (command === "/riwayat_dana") {
+      const lines = paymentRows.slice(0, 12).map((payment) => `${new Date(payment.paid_at).toLocaleDateString("id-ID")} · ${fundNames.get(payment.fund_id) ?? "Dana"} / ${allocationNames.get(payment.allocation_id) ?? "Alokasi"}\nRp${Number(payment.amount_actual).toLocaleString("id-ID")} · transaksi ${payment.transaction_id.slice(0, 8)}`);
+      await reply(chatId, `RIWAYAT PENGGUNAAN DANA\n\n${lines.join("\n\n") || "Belum ada pembayaran dana."}`);
+      return;
+    }
+    const lines = fundRows.slice(0, 15).map((fund) => {
+      const used = usedForFund(fund.id);
+      const returned = returnedForFund(fund.id);
+      const remaining = Number(fund.amount_received) - used - returned;
+      const allocated = allocationRows.filter((allocation) => allocation.fund_id === fund.id && allocation.status !== "cancelled").reduce((sum, allocation) => sum + Number(allocation.total_amount), 0);
+      return `${fund.name} · ${fund.status === "active" ? "Aktif" : fund.status === "completed" ? "Selesai" : "Dibatalkan"}\nDiterima Rp${Number(fund.amount_received).toLocaleString("id-ID")} · Dialokasikan Rp${allocated.toLocaleString("id-ID")}\nDigunakan Rp${used.toLocaleString("id-ID")} · Sisa Rp${remaining.toLocaleString("id-ID")}`;
+    });
+    const header = command === "/sisa_dana" ? "SISA SALDO DANA" : "PENGELOLAAN DANA";
+    await reply(chatId, `${header}\n\n${lines.join("\n\n") || "Belum ada dana yang dikelola."}`);
     return;
   }
 
@@ -468,6 +712,94 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   if (!connection) { await reply(chatId, "Akun Telegram belum terhubung."); return; }
 
   const [action, id, subjectId] = data.split(":");
+  if (action === "freceipt" && id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    const { data: pending, error: pendingError } = await admin.from("telegram_pending_funds")
+      .update({ awaiting_receipt: true })
+      .eq("id", id)
+      .eq("user_id", connection.user_id)
+      .eq("telegram_user_id", telegramUserId)
+      .gt("expires_at", new Date().toISOString())
+      .select("id")
+      .maybeSingle();
+    if (pendingError) throw new Error(`Pending fund receipt request failed: ${pendingError.message}`);
+    await reply(chatId, pending
+      ? "Kirim foto bukti penerimaan sekarang. Lampiran bersifat opsional; jika tidak ingin menambahkannya, tekan Simpan dana."
+      : "Pengelolaan dana tidak ditemukan atau konfirmasinya kedaluwarsa.");
+    return;
+  }
+  if ((action === "facc" || action === "fsave" || action === "fcancel") && id) {
+    const pendingId = action === "facc" ? expandUuid(id) : id;
+    if (!pendingId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(pendingId)) {
+      await reply(chatId, "Konfirmasi dana tidak valid. Kirim ulang rincian untuk memulai kembali.");
+      return;
+    }
+    const { data: pending, error: pendingError } = await admin.from("telegram_pending_funds")
+      .select("id,fund_data,receipt_file_id,awaiting_receipt")
+      .eq("id", pendingId)
+      .eq("user_id", connection.user_id)
+      .eq("telegram_user_id", telegramUserId)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle();
+    if (pendingError) throw new Error(`Pending Telegram fund lookup failed: ${pendingError.message}`);
+    if (!pending) { await reply(chatId, "Pengelolaan dana tidak ditemukan atau konfirmasinya kedaluwarsa."); return; }
+    if (action === "fcancel") {
+      const { error } = await admin.from("telegram_pending_funds").delete().eq("id", pendingId).eq("user_id", connection.user_id);
+      if (error) throw new Error(`Pending Telegram fund cancellation failed: ${error.message}`);
+      await reply(chatId, "Pengelolaan dana dibatalkan.");
+      return;
+    }
+    if (action === "facc") {
+      const index = Number(subjectId);
+      const raw = pending.fund_data && typeof pending.fund_data === "object" && !Array.isArray(pending.fund_data)
+        ? pending.fund_data as Record<string, unknown> : null;
+      const options = Array.isArray(raw?.account_options) ? raw.account_options : [];
+      const selectedAccountId = Number.isInteger(index) && index >= 0 ? options[index] : null;
+      if (typeof selectedAccountId !== "string") { await reply(chatId, "Pilihan rekening tidak valid atau telah kedaluwarsa."); return; }
+      const { data: account, error: accountError } = await admin.from("accounts").select("id,name")
+        .eq("id", selectedAccountId).eq("user_id", connection.user_id).eq("is_active", true).maybeSingle();
+      if (accountError) throw new Error(`Selected fund account lookup failed: ${accountError.message}`);
+      if (!account || !raw) { await reply(chatId, "Rekening tersebut sudah tidak tersedia."); return; }
+      const updatedRaw: Record<string, unknown> = { ...raw, account_id: account.id };
+      delete updatedRaw.account_options;
+      const fund = parsePendingFund(updatedRaw);
+      if (!fund) { await reply(chatId, "Rincian dana tidak valid. Kirim ulang untuk memulai kembali."); return; }
+      const { error } = await admin.from("telegram_pending_funds").update({ fund_data: fund }).eq("id", pendingId).eq("user_id", connection.user_id);
+      if (error) throw new Error(`Pending fund account update failed: ${error.message}`);
+      await promptForFund(admin, chatId, connection.user_id, pendingId, fund);
+      return;
+    }
+
+    const fund = parsePendingFund(pending.fund_data);
+    if (!fund) { await reply(chatId, "Rincian dana tidak valid atau rekening belum dipilih. Buat ulang pengelolaan dana."); return; }
+    let receiptPath: string | null = null;
+    if (pending.receipt_file_id) {
+      try { receiptPath = await uploadTelegramReceipt(admin, connection.user_id, fund.id, pending.receipt_file_id); }
+      catch (receiptError) {
+        await reply(chatId, receiptError instanceof Error ? `Bukti dana tidak dapat disimpan: ${receiptError.message}` : "Bukti dana tidak dapat disimpan. Coba kirim ulang fotonya.");
+        throw receiptError;
+      }
+    }
+    const fundData = { ...fund, ...(receiptPath ? { receipt_path: receiptPath } : {}) };
+    const { data: createdFundId, error: createError } = await admin.rpc("create_fund_bundle_for_telegram", {
+      p_user_id: connection.user_id,
+      p_fund_data: fundData,
+      p_allocations: fund.allocations,
+    });
+    if (createError) {
+      if (receiptPath) {
+        try { await removeTransactionReceipt(admin, receiptPath); }
+        catch (cleanupError) { console.error("Telegram fund creation failed and receipt cleanup failed:", cleanupError); }
+      }
+      console.error("Telegram fund creation failed:", createError);
+      await reply(chatId, "Dana belum tersimpan. Periksa apakah total alokasi tidak melebihi dana yang diterima, lalu coba lagi.");
+      return;
+    }
+    const { error: deleteError } = await admin.from("telegram_pending_funds").delete().eq("id", pendingId).eq("user_id", connection.user_id);
+    if (deleteError) throw new Error(`Pending Telegram fund cleanup failed: ${deleteError.message}`);
+    await reply(chatId, `✅ Dana berhasil disimpan.\n${fund.name}\nDiterima: Rp${fund.amount_received.toLocaleString("id-ID")}\nTotal alokasi: Rp${fund.allocations.reduce((sum, allocation) => sum + allocation.installment_amount * allocation.installment_count, 0).toLocaleString("id-ID")}\nSisa belum dialokasikan: Rp${(fund.amount_received - fund.allocations.reduce((sum, allocation) => sum + allocation.installment_amount * allocation.installment_count, 0)).toLocaleString("id-ID")}`);
+    void createdFundId;
+    return;
+  }
   if (action === "receipt" && id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     const { data: pending, error: receiptError } = await admin.from("telegram_pending_transactions")
       .update({ awaiting_receipt: true })

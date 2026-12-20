@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity, ArrowLeftRight, Bot, CalendarDays, ChartNoAxesCombined, CircleDollarSign,
+  Activity, ArrowLeftRight, Bot, CalendarDays, ChartNoAxesCombined, CircleDollarSign, HandCoins,
   LayoutDashboard, Menu, Settings, Sparkles, Tag, Target, Wallet, X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -19,6 +19,7 @@ const groups: { title: string; links: { href: string; label: string; icon: Lucid
   ]},
   { title: "PERENCANAAN KEUANGAN", links: [
     { href: "/budget", label: "Anggaran", icon: CircleDollarSign },
+    { href: "/funds", label: "Manajemen Dana", icon: HandCoins },
     { href: "/goals", label: "Target Tabungan", icon: Target },
     { href: "/recurring", label: "Transaksi Berulang", icon: CalendarDays },
     { href: "/purchase-decision", label: "Keputusan Pembelian", icon: CircleDollarSign, feature: "purchase_decision" },

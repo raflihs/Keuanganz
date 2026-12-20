@@ -107,6 +107,17 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Grafik arus kas enam bulan terakhir, transaksi terbaru, ringkasan anggaran, dan progres target tabungan.
 - Filter periode dasbor: hari ini, 7 hari terakhir, bulan ini, bulan lalu, dan tahun ini.
 
+### Manajemen dana
+
+- Catat dana titipan, operasional, perjalanan, kegiatan, bantuan, atau dana bertujuan lain beserta sumber, rekening penerima, tanggal, tujuan, catatan, dan bukti opsional.
+- Dana tidak dihitung sebagai pendapatan pribadi secara default. Jika pengguna secara eksplisit menandainya sebagai pendapatan, dana dan transaksi pemasukan dibuat secara atomik dan saldo rekening tidak dihitung ganda.
+- Bagi dana menjadi alokasi sekali bayar atau berulang (harian, mingguan, bulanan, tahunan, atau interval custom). Server memvalidasi seluruh jadwal dan mencegah alokasi melampaui dana yang belum dialokasikan.
+- Setiap pembayaran meminta konfirmasi dan mencatat rekening sumber, nominal aktual, tanggal, metode, catatan, serta bukti opsional. RPC database membuat transaksi pengeluaran dan catatan pembayaran secara atomik; jadwal yang sama tidak dapat membuat transaksi ganda.
+- Batalkan jadwal, kembalikan sisa dana, atau tandai pengelolaan selesai. Sisa yang tidak digunakan tetap berada di rekening dan tidak otomatis menjadi pendapatan.
+- Dashboard menampilkan dana diterima, alokasi, pembayaran, kewajiban, sisa, progres, pengembalian, aktivitas, serta ekspor CSV, Excel, dan PDF. Riwayat dapat difilter berdasarkan sumber, status, jenis, periode penerimaan, penerima, dan kategori.
+- Pengingat Telegram memberi tahu pembayaran besok, jatuh tempo, terlambat, penyelesaian seluruh jadwal, serta sisa dana di bawah 10%. Aktifkan **Pengingat pembayaran dana (Telegram)** di Pengaturan → Notifikasi; akun Telegram harus sudah terhubung dan cron notifikasi aktif.
+- Terapkan `supabase/migrations/202612200001_fund_allocation_manager.sql` ke Supabase sebelum memakai fitur, termasuk pada deployment produksi.
+
 ### Transaksi dan rekening
 
 - Tambah, ubah, dan hapus transaksi pemasukan, pengeluaran, atau transfer.
@@ -147,7 +158,8 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Atur preferensi notifikasi, termasuk ambang pengeluaran besar, peringatan anggaran, pengingat pencatatan harian, ringkasan harian, tagihan, target tabungan, dan deteksi anomali.
 - Daily Financial Wisdom, tips harian, ringkasan keuangan harian, dan refleksi mingguan aktif secara default untuk akun yang ada maupun akun baru; masing-masing dapat dimatikan dan dijadwalkan dari Pengaturan.
 - Hubungkan atau putuskan akun Telegram dari halaman Pengaturan → Telegram.
-- Bot untuk akun tertaut menyediakan `/tutorial`, `/saldo`, `/hariini`, `/aktivitas`, `/mingguini`, `/bulanini`, `/budget`, `/target`, `/transaksi`, `/cari`, `/catat`, `/batal`, `/pengaturan`, dan `/help`.
+- Bot untuk akun tertaut menyediakan `/tutorial`, `/saldo`, `/hariini`, `/aktivitas`, `/mingguini`, `/bulanini`, `/budget`, `/target`, `/transaksi`, `/cari`, `/catat`, `/batal`, `/pengaturan`, `/dana`, `/dana_baru`, `/alokasi`, `/jadwal_dana`, `/riwayat_dana`, `/sisa_dana`, dan `/help`.
+- `/dana_baru` menerima rangkuman dana beserta alokasi dalam bahasa Indonesia, menampilkan perhitungan untuk dikonfirmasi sebelum menyimpan, dan mendukung bukti penerimaan opsional.
 - `/aktivitas` mengirim ringkasan pemasukan/pengeluaran hari ini dan daftar transaksi hari ini.
 - `/hariini` menampilkan pemasukan/pengeluaran hari ini beserta detail transaksi terbaru: waktu WIB, nominal, deskripsi, kategori, rekening, dan rekening tujuan transfer. Daftar dibatasi 20 baris agar muat di Telegram.
 - Di grup, bot menanggapi `/help`, `/tutorial`, `/wisdom`, `/wisdomnext`, `/tip`, dan `/challenge`; akun harus ditautkan lewat chat pribadi. Pesan biasa dan command keuangan pribadi tidak dijalankan di grup untuk menjaga privasi.

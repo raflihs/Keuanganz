@@ -17,6 +17,7 @@ const toggles = [
   ["daily_reminder", "Pengingat pencatatan harian"],
   ["nightly_summary", "Ringkasan pemasukan dan pengeluaran harian (20.00 WIB)"],
   ["bill_reminders", "Pengingat tagihan"],
+  ["fund_payment_reminders", "Pengingat jadwal Manajemen Dana melalui Telegram"],
   ["goal_reached", "Target tabungan tercapai"],
   ["anomaly_alerts", "Peringatan transaksi tidak biasa"],
   ["daily_wisdom_enabled", "Kirim Daily Financial Wisdom melalui Telegram"],

@@ -30,6 +30,33 @@ export async function GET(request: Request) {
   }
   const start = new Date(`${from}T00:00:00+07:00`).toISOString();
   const end = new Date(`${to}T23:59:59.999+07:00`).toISOString();
+  const { data: scheduledPayments, error: scheduleError } = await supabase.from("fund_payment_schedules")
+    .select("id,fund_id,allocation_id,installment_number,scheduled_amount,due_date,status")
+    .eq("user_id", user.id)
+    .neq("status", "cancelled")
+    .gte("due_date", from)
+    .lte("due_date", to)
+    .order("due_date");
+  if (scheduleError) return NextResponse.json({ error: scheduleError.message }, { status: 500 });
+  const fundIds = [...new Set((scheduledPayments ?? []).map((item) => item.fund_id))];
+  const allocationIds = [...new Set((scheduledPayments ?? []).map((item) => item.allocation_id))];
+  const [{ data: funds, error: fundsError }, { data: allocations, error: allocationsError }] = await Promise.all([
+    fundIds.length
+      ? supabase.from("managed_funds").select("id,name").eq("user_id", user.id).in("id", fundIds)
+      : Promise.resolve({ data: [], error: null }),
+    allocationIds.length
+      ? supabase.from("fund_allocations").select("id,name,recipient").eq("user_id", user.id).in("id", allocationIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (fundsError || allocationsError) return NextResponse.json({ error: fundsError?.message ?? allocationsError?.message }, { status: 500 });
+  const fundNames = new Map((funds ?? []).map((fund) => [fund.id, fund.name]));
+  const allocationById = new Map((allocations ?? []).map((allocation) => [allocation.id, allocation]));
+  const fundScheduleDetails = (scheduledPayments ?? []).map((schedule) => ({
+    ...schedule,
+    fund_name: fundNames.get(schedule.fund_id) ?? "Dana",
+    allocation_name: allocationById.get(schedule.allocation_id)?.name ?? "Alokasi",
+    recipient: allocationById.get(schedule.allocation_id)?.recipient ?? null,
+  }));
   const data: ReportRow[] = [];
   for (let offset = 0; offset <= 10000; offset += 1000) {
     const { data: batch, error } = await supabase.from("transactions").select("id,type,amount,description,occurred_at,category:categories(name)").eq("status", "active").gte("occurred_at", start).lte("occurred_at", end).order("occurred_at").range(offset, offset + 999);
@@ -79,5 +106,6 @@ export async function GET(request: Request) {
     categories: [...categories.values()].sort((a, b) => b.amount - a.amount),
     byDay: [...byDay.values()],
     transactions: data ?? [],
+    fundSchedules: fundScheduleDetails,
   });
 }

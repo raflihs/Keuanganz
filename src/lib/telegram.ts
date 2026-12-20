@@ -57,6 +57,12 @@ export async function registerTelegramCommands() {
     { command: "catat", description: "Catat transaksi" },
     { command: "batal", description: "Batalkan input transaksi" },
     { command: "pengaturan", description: "Lihat konfigurasi bot" },
+    { command: "dana", description: "Lihat dana yang dikelola" },
+    { command: "dana_baru", description: "Buat pengelolaan dana baru" },
+    { command: "alokasi", description: "Lihat alokasi dan jadwal pembayaran dana" },
+    { command: "jadwal_dana", description: "Lihat pembayaran dana mendatang" },
+    { command: "riwayat_dana", description: "Lihat riwayat penggunaan dana" },
+    { command: "sisa_dana", description: "Lihat saldo dana yang tersisa" },
   ];
   const groupCommands = commands.filter(({ command }) =>
     isTelegramGroupCommandAllowed(`/${command}`) && command !== "hubungkan",
