@@ -118,7 +118,6 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Catat dana titipan, operasional, perjalanan, kegiatan, bantuan, atau dana bertujuan lain beserta sumber, rekening penerima, tanggal, tujuan, catatan, dan bukti opsional.
 - Dana tidak dihitung sebagai pendapatan pribadi secara default. Jika pengguna secara eksplisit menandainya sebagai pendapatan, dana dan transaksi pemasukan dibuat secara atomik dan saldo rekening tidak dihitung ganda.
 - Bagi dana menjadi alokasi sekali bayar atau berulang (harian, mingguan, bulanan, tahunan, atau interval custom). Server memvalidasi seluruh jadwal dan mencegah alokasi melampaui dana yang belum dialokasikan.
-- Contoh uang sangu Rp1.200.000: buat alokasi Rp300.000 setiap minggu selama 4 minggu. Setiap minggu konfirmasi transfernya satu per satu; tiap jadwal mencatat transaksi pengeluaran tersendiri, dengan bukti foto opsional yang dapat dibuka kembali dari jadwal.
 - Setiap pembayaran meminta konfirmasi dan mencatat rekening sumber, nominal aktual, tanggal, metode, catatan, serta bukti opsional. RPC database membuat transaksi pengeluaran dan catatan pembayaran secara atomik; jadwal yang sama tidak dapat membuat transaksi ganda.
 - Batalkan jadwal, kembalikan sisa dana, atau tandai pengelolaan selesai. Sisa yang tidak digunakan tetap berada di rekening dan tidak otomatis menjadi pendapatan.
 - Dashboard menampilkan dana diterima, alokasi, pembayaran, kewajiban, sisa, progres, pengembalian, aktivitas, serta ekspor CSV, Excel, dan PDF. Riwayat dapat difilter berdasarkan sumber, status, jenis, periode penerimaan, penerima, dan kategori.
@@ -130,7 +129,6 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Tambah, ubah, dan hapus transaksi pemasukan, pengeluaran, atau transfer.
 - Transaksi yang dihapus dapat dilihat dan dipulihkan dari halaman Transaksi.
 - Form transaksi mendukung nominal Rupiah, kategori, rekening, tanggal, metode pembayaran, keterangan, catatan, dan tag.
-- Input cepat dapat mengisi form dari bahasa sehari-hari, misalnya `pengeluaran 25rb makan SeaBank`; periksa hasil deteksi lalu simpan seperti biasa.
 - Foto nota opsional dapat diunggah untuk pemasukan atau pengeluaran melalui form transaksi website, dan dibuka lewat tautan nota pada daftar transaksi. Telegram menerima foto dengan caption berisi transaksi atau foto terpisah saat transaksi menunggu konfirmasi. Foto disimpan di bucket Supabase privat, hanya dapat diakses pemilik transaksi, dengan format JPEG/PNG/WebP dan batas 4 MB.
 - Cari berdasarkan keterangan, filter menurut jenis transaksi/rekening/kategori/rentang tanggal, urutkan terbaru atau terlama, dan jelajahi hasil dengan pagination.
 - Saat pencatatan baru, aplikasi meminta konfirmasi jika menemukan transaksi dengan jenis, nominal, rekening, kategori, dan waktu yang mirip.
