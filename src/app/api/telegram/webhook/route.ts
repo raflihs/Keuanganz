@@ -494,18 +494,11 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     const income = (rows ?? []).filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0);
     const expense = (rows ?? []).filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0);
     let balance = (accountRows ?? []).reduce((sum, account) => sum + Number(account.initial_balance), 0);
-    const [{ data: allTransactions, error: allError }, { data: fundReceipts, error: fundReceiptError }] = await Promise.all([
-      admin.from("transactions").select("id,type,amount").eq("user_id", userId).eq("status", "active"),
-      admin.from("managed_funds").select("amount_received,income_transaction_id").eq("user_id", userId),
-    ]);
-    if (allError || fundReceiptError) throw new Error(`Balance query failed: ${allError?.message ?? fundReceiptError?.message}`);
+    const { data: allTransactions, error: allError } = await admin.from("transactions").select("id,type,amount").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true);
+    if (allError) throw new Error(`Balance query failed: ${allError.message}`);
     for (const row of allTransactions ?? []) {
       if (row.type === "income") balance += Number(row.amount);
       if (row.type === "expense") balance -= Number(row.amount);
-    }
-    const activeIncomeIds = new Set((allTransactions ?? []).filter((row) => row.type === "income").map((row) => row.id));
-    for (const fund of fundReceipts ?? []) {
-      if (!fund.income_transaction_id || !activeIncomeIds.has(fund.income_transaction_id)) balance += Number(fund.amount_received);
     }
     const breakdown = new Map<string, number>();
     for (const row of rows ?? []) {
@@ -551,24 +544,20 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   if (command === "/saldo") {
-    const [{ data: accounts, error }, { data: transactions, error: txError }, { data: funds, error: fundError }] = await Promise.all([
+    const [{ data: accounts, error }, { data: transactions, error: txError }] = await Promise.all([
       admin.from("accounts").select("id,name,type,initial_balance").eq("user_id", userId).eq("is_active", true),
-      admin.from("transactions").select("id,type,amount,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active"),
-      admin.from("managed_funds").select("account_id,amount_received,income_transaction_id").eq("user_id", userId),
+      admin.from("transactions").select("id,type,amount,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true),
     ]);
-    if (error || txError || fundError) throw new Error(`Account balance lookup failed: ${error?.message ?? txError?.message ?? fundError?.message}`);
-    const activeIncomeIds = new Set((transactions ?? []).filter((transaction) => transaction.type === "income").map((transaction) => transaction.id));
+    if (error || txError) throw new Error(`Account balance lookup failed: ${error?.message ?? txError?.message}`);
     const balances = (accounts ?? []).map((account) => ({
       name: account.name,
-      balance: calculateAccountBalance(account.initial_balance, account.id, transactions ?? [])
-        + (funds ?? []).filter((fund) => fund.account_id === account.id && (!fund.income_transaction_id || !activeIncomeIds.has(fund.income_transaction_id)))
-          .reduce((sum, fund) => sum + Number(fund.amount_received), 0),
+      balance: calculateAccountBalance(account.initial_balance, account.id, transactions ?? []),
     }));
     await reply(chatId, `SALDO REKENING\n${balances.map((account) => `${account.name}: Rp${account.balance.toLocaleString("id-ID")}`).join("\n") || "Belum ada rekening."}\n\nTotal: Rp${balances.reduce((total, account) => total + account.balance, 0).toLocaleString("id-ID")}`);
     return;
   }
   if (command === "/transaksi") {
-    const { data, error } = await admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").order("occurred_at", { ascending: false }).limit(8);
+    const { data, error } = await admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true).order("occurred_at", { ascending: false }).limit(8);
     if (error) throw new Error(`Recent transaction lookup failed: ${error.message}`);
     await reply(chatId, (data ?? []).map((row) => `${row.type === "income" ? "+" : "−"} Rp${Number(row.amount).toLocaleString("id-ID")} — ${row.description}`).join("\n") || "Belum ada transaksi.");
     return;
@@ -576,7 +565,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   if (command === "/cari") {
     const term = text.split(/\s+/).slice(1).join(" ").trim().replace(/[%_]/g, "");
     if (!term) { await reply(chatId, "Gunakan /cari kata kunci."); return; }
-    const { data, error } = await admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").ilike("description", `%${term}%`).order("occurred_at", { ascending: false }).limit(8);
+    const { data, error } = await admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true).ilike("description", `%${term}%`).order("occurred_at", { ascending: false }).limit(8);
     if (error) throw new Error(`Transaction search failed: ${error.message}`);
     await reply(chatId, (data ?? []).map((row) => `${row.type === "income" ? "Pemasukan" : row.type === "expense" ? "Pengeluaran" : "Transfer"} Rp${Number(row.amount).toLocaleString("id-ID")} — ${row.description}`).join("\n") || "Tidak ada transaksi yang cocok.");
     return;

@@ -53,7 +53,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       const monthEnd = new Date(Number(currentDay.slice(0, 4)), Number(currentDay.slice(5, 7)), 0).toISOString().slice(0, 10);
       const [{ data: totals, error: totalsError }, { data: recentRows, error: recentError }, { data: yearRows, error: chartError }, { data: goals, error: goalsError }, { data: budgets, error: budgetsError }, { data: budgetExpenses, error: spendingError }] = await Promise.all([
         supabase.rpc("get_financial_totals", { p_start: start, p_end: end }),
-        supabase.from("transactions").select("id,type,amount,description,occurred_at,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name)").eq("status", "active").order("occurred_at", { ascending: false }).limit(6),
+        supabase.from("transactions").select("id,type,amount,description,occurred_at,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name)").eq("status", "active").eq("counts_toward_personal_totals", true).order("occurred_at", { ascending: false }).limit(6),
         supabase.from("transactions").select("type,amount,occurred_at").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", chartStart).order("occurred_at"),
         supabase.from("savings_goals").select("id,name,target_amount,current_amount,deadline"),
         supabase.from("budgets").select("id,name,amount,category_id,category:categories(name)").lte("period_start", currentDay).gte("period_end", currentDay),

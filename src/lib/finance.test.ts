@@ -29,6 +29,14 @@ describe("financial calculations", () => {
     expect(cashBalance + bankBalance).toBe(300000);
   });
 
+  it("keeps managed-fund payments out of personal account balances", () => {
+    const transactions = [
+      { type: "income" as const, amount: 100_000, account_id: "cash", transfer_account_id: null },
+      { type: "expense" as const, amount: 30_000, account_id: "cash", transfer_account_id: null, counts_toward_personal_totals: false },
+    ];
+    expect(calculateAccountBalance(0, "cash", transactions)).toBe(100_000);
+  });
+
   it("starts the cash-flow chart with the first day of the sixth Jakarta month", () => {
     expect(getSixMonthStart(new Date("2026-12-11T20:00:00.000Z"))).toBe("2026-06-30T17:00:00.000Z");
   });
