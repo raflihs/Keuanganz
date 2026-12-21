@@ -22,4 +22,14 @@ describe("dashboard analytics", () => {
     expect(result.budgetComparison[0]).toMatchObject({ budget: 500, actual: 300, remaining: 200 });
     expect(result.leaderboard[0]).toMatchObject({ name: "Makanan", amount: 300 });
   });
+
+  it("excludes third-party fund payments from personal expense analytics", () => {
+    const result = buildDashboardAnalytics([
+      { id: "1", type: "expense", amount: 300, description: "Makan", occurred_at: "2026-12-13T10:00:00Z", category_id: "food", category_name: "Makanan" },
+      { id: "2", type: "expense", amount: 700, description: "Pembayaran dana", occurred_at: "2026-12-13T11:00:00Z", category_id: "fund", category_name: "Dana", counts_toward_personal_totals: false },
+    ], [], [], "2026-12-14");
+    expect(result.totals.expense).toBe(300);
+    expect(result.heatmap.find((day) => day.date === "2026-12-13")?.expense).toBe(300);
+    expect(result.flows.expenses).toEqual([{ name: "Makanan", amount: 300 }]);
+  });
 });

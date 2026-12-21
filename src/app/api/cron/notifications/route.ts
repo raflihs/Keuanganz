@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const [{ data: connection, error: connectionError }, { data: transactions, error: transactionError }] = await Promise.all([
       admin.from("telegram_connections").select("telegram_chat_id").eq("user_id", userId).maybeSingle(),
       setting
-        ? admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").gte("occurred_at", `${today}T00:00:00+07:00`).lte("occurred_at", `${today}T23:59:59.999+07:00`).order("occurred_at", { ascending: false })
+        ? admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", `${today}T00:00:00+07:00`).lte("occurred_at", `${today}T23:59:59.999+07:00`).order("occurred_at", { ascending: false })
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (connectionError || transactionError) return NextResponse.json({ error: connectionError?.message ?? transactionError?.message }, { status: 500 });

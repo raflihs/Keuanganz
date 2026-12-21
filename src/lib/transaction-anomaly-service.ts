@@ -34,6 +34,7 @@ export async function inspectNewTransaction(
     .eq("user_id", userId)
     .eq("id", transactionId)
     .eq("status", "active")
+    .eq("counts_toward_personal_totals", true)
     .maybeSingle();
   if (transactionError) throw new Error(`Anomaly transaction lookup failed: ${transactionError.message}`);
   if (!rawTransaction) return [];
@@ -48,6 +49,7 @@ export async function inspectNewTransaction(
       .select("id,type,amount,occurred_at,account_id,category_id,description,category:categories(name)")
       .eq("user_id", userId)
       .eq("status", "active")
+      .eq("counts_toward_personal_totals", true)
       .neq("id", transaction.id)
       .lte("occurred_at", historyEnd)
       .gte("occurred_at", historyStart)
@@ -111,6 +113,7 @@ export async function findPotentialDuplicate(
     .eq("type", transaction.type)
     .eq("amount", transaction.amount)
     .eq("account_id", transaction.account_id)
+    .eq("counts_toward_personal_totals", true)
     .gte("occurred_at", start)
     .lte("occurred_at", end);
   if (transaction.type === "transfer") {

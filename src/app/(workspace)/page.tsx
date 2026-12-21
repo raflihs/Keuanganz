@@ -54,10 +54,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       const [{ data: totals, error: totalsError }, { data: recentRows, error: recentError }, { data: yearRows, error: chartError }, { data: goals, error: goalsError }, { data: budgets, error: budgetsError }, { data: budgetExpenses, error: spendingError }] = await Promise.all([
         supabase.rpc("get_financial_totals", { p_start: start, p_end: end }),
         supabase.from("transactions").select("id,type,amount,description,occurred_at,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name)").eq("status", "active").order("occurred_at", { ascending: false }).limit(6),
-        supabase.from("transactions").select("type,amount,occurred_at").eq("status", "active").gte("occurred_at", chartStart).order("occurred_at"),
+        supabase.from("transactions").select("type,amount,occurred_at").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", chartStart).order("occurred_at"),
         supabase.from("savings_goals").select("id,name,target_amount,current_amount,deadline"),
         supabase.from("budgets").select("id,name,amount,category_id,category:categories(name)").lte("period_start", currentDay).gte("period_end", currentDay),
-        supabase.from("transactions").select("amount,category_id,occurred_at").eq("type", "expense").eq("status", "active").gte("occurred_at", `${monthStart}T00:00:00+07:00`).lte("occurred_at", `${monthEnd}T23:59:59.999+07:00`),
+        supabase.from("transactions").select("amount,category_id,occurred_at").eq("type", "expense").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", `${monthStart}T00:00:00+07:00`).lte("occurred_at", `${monthEnd}T23:59:59.999+07:00`),
       ]);
       const totalsRow = totals?.[0];
       income = Number(totalsRow?.total_income ?? 0);

@@ -31,6 +31,10 @@ export function calculateSavingRate(income: number, expense: number) {
   return income === 0 ? null : ((income - expense) / income) * 100;
 }
 
+export function isPersonalTransaction(transaction: { counts_toward_personal_totals?: boolean }) {
+  return transaction.counts_toward_personal_totals !== false;
+}
+
 export type AccountMovement = {
   type: "income" | "expense" | "transfer";
   amount: number | string;

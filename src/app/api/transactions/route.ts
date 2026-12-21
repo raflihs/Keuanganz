@@ -50,7 +50,7 @@ export async function GET(request: Request) {
   if (!isValidDate(dateFrom) || !isValidDate(dateTo) || (dateFrom && dateTo && dateFrom > dateTo)) {
     return NextResponse.json({ error: "Pilih rentang tanggal transaksi yang valid." }, { status: 400 });
   }
-  let transactionQuery = supabase.from("transactions").select("id,type,amount,description,occurred_at,status,account_id,category_id,transfer_account_id,payment_method,notes,receipt_path,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name),tags:transaction_tags(tag:tags(name))", { count: "exact" }).eq("status", status).order("occurred_at", { ascending });
+  let transactionQuery = supabase.from("transactions").select("id,type,amount,description,occurred_at,status,account_id,category_id,transfer_account_id,payment_method,notes,receipt_path,counts_toward_personal_totals,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name),tags:transaction_tags(tag:tags(name))", { count: "exact" }).eq("status", status).order("occurred_at", { ascending });
   if (type === "income" || type === "expense" || type === "transfer") transactionQuery = transactionQuery.eq("type", type);
   if (search) transactionQuery = transactionQuery.ilike("description", `%${search}%`);
   if (accountId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) transactionQuery = transactionQuery.eq("account_id", accountId);

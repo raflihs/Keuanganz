@@ -7,6 +7,7 @@ type NewTransaction = {
   description: string;
   occurred_at: string;
   category_id?: string | null;
+  counts_toward_personal_totals?: boolean;
 };
 
 export async function sendTransactionNotifications(
@@ -15,6 +16,7 @@ export async function sendTransactionNotifications(
   transaction: NewTransaction,
   includeRecorded = true,
 ) {
+  if (transaction.counts_toward_personal_totals === false) return;
   const [{ data: preferences, error: preferenceError }, { data: connection, error: connectionError }] = await Promise.all([
     client.from("notification_preferences").select("transaction_recorded,budget_alerts,large_expense_alerts,large_expense_threshold").eq("user_id", userId).maybeSingle(),
     client.from("telegram_connections").select("telegram_chat_id").eq("user_id", userId).maybeSingle(),
@@ -47,7 +49,7 @@ export async function sendTransactionNotifications(
     return;
   }
   for (const budget of budgets ?? []) {
-    let query = client.from("transactions").select("amount").eq("user_id", userId).eq("status", "active").eq("type", "expense").gte("occurred_at", `${budget.period_start}T00:00:00+07:00`).lte("occurred_at", `${budget.period_end}T23:59:59.999+07:00`);
+    let query = client.from("transactions").select("amount").eq("user_id", userId).eq("status", "active").eq("type", "expense").eq("counts_toward_personal_totals", true).gte("occurred_at", `${budget.period_start}T00:00:00+07:00`).lte("occurred_at", `${budget.period_end}T23:59:59.999+07:00`);
     if (budget.category_id) query = query.eq("category_id", budget.category_id);
     const { data: expenses, error: spendingError } = await query;
     if (spendingError) {

@@ -1,4 +1,5 @@
 import { jakartaDate } from "@/lib/monthly-wrapped";
+import { isPersonalTransaction } from "@/lib/finance";
 
 export type DashboardTransaction = {
   id: string;
@@ -8,6 +9,7 @@ export type DashboardTransaction = {
   occurred_at: string;
   category_id: string | null;
   category_name: string | null;
+  counts_toward_personal_totals?: boolean;
 };
 
 export type DashboardBudget = {
@@ -38,9 +40,10 @@ export function buildDashboardAnalytics(
   const daily = new Map<string, number>();
   const monthlyExpenses = new Map<string, number>();
   const categoryExpenses = new Map<string, { name: string; amount: number }>();
-  const activeTransactions = transactions.filter((item) => item.type !== "transfer");
+  const personalTransactions = transactions.filter(isPersonalTransaction);
+  const activeTransactions = personalTransactions.filter((item) => item.type !== "transfer");
 
-  for (const transaction of transactions) {
+  for (const transaction of personalTransactions) {
     if (transaction.type !== "expense") continue;
     const date = jakartaDate(transaction.occurred_at);
     const amount = Number(transaction.amount);
@@ -59,7 +62,7 @@ export function buildDashboardAnalytics(
     const day = date.toISOString().slice(0, 10);
     return { date: day, expense: daily.get(day) ?? 0 };
   });
-  const income = transactions.filter((item) => item.type === "income").reduce((sum, item) => sum + Number(item.amount), 0);
+  const income = personalTransactions.filter((item) => item.type === "income").reduce((sum, item) => sum + Number(item.amount), 0);
   const expense = [...daily.values()].reduce((sum, amount) => sum + amount, 0);
   const allCategories = [...categoryExpenses.values()].sort((a, b) => b.amount - a.amount);
   const topCategories = allCategories.slice(0, 5);
@@ -70,7 +73,7 @@ export function buildDashboardAnalytics(
   const budgetComparison = budgets
     .filter((budget) => budget.period_start <= today && budget.period_end >= today)
     .map((budget) => {
-      const actual = transactions.filter((transaction) => {
+      const actual = personalTransactions.filter((transaction) => {
         if (transaction.type !== "expense") return false;
         const date = jakartaDate(transaction.occurred_at);
         return date >= budget.period_start && date <= today &&
@@ -92,7 +95,7 @@ export function buildDashboardAnalytics(
   const leaderboard = [...categoryExpenses.entries()]
     .map(([name, item]) => ({
       ...item,
-      amount: transactions.filter((transaction) =>
+      amount: personalTransactions.filter((transaction) =>
         transaction.type === "expense" &&
         (transaction.category_name ?? "Tanpa kategori") === name &&
         jakartaDate(transaction.occurred_at) >= last30Date,

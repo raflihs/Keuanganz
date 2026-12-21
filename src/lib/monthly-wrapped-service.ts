@@ -22,7 +22,7 @@ export async function buildMonthlyWrappedSnapshot(client: DatabaseClient, userId
   const { previousMonth, previousStart, currentStart, currentEnd } = monthBounds(month);
   const [{ data: transactions, error: transactionsError }, { data: goals, error: goalsError }] = await Promise.all([
     client.from("transactions").select("type,amount,occurred_at,category:categories(name)")
-      .eq("user_id", userId).eq("status", "active")
+      .eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true)
       .gte("occurred_at", new Date(previousStart).toISOString())
       .lt("occurred_at", new Date(currentEnd).toISOString())
       .order("occurred_at").range(0, 9999),

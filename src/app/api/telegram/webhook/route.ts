@@ -481,7 +481,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     const period = command === "/hariini" || command === "/aktivitas" ? "today" : command === "/mingguini" ? "week" : "month";
     const { start, end } = getPeriodRange(period, now);
     const [{ data: rows, error }, { data: accountRows, error: accountError }] = await Promise.all([
-      admin.from("transactions").select("type,amount,description,occurred_at,category_id,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end).order("occurred_at", { ascending: false }),
+      admin.from("transactions").select("type,amount,description,occurred_at,category_id,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", start).lte("occurred_at", end).order("occurred_at", { ascending: false }),
       admin.from("accounts").select("initial_balance").eq("user_id", userId).eq("is_active", true),
     ]);
     if (error || accountError) throw new Error(`Report query failed: ${error?.message ?? accountError?.message}`);
@@ -587,7 +587,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     if (error) throw new Error(`Budget lookup failed: ${error.message}`);
     const lines = [];
     for (const budget of data ?? []) {
-      let query = admin.from("transactions").select("amount").eq("user_id", userId).eq("status", "active").eq("type", "expense").gte("occurred_at", `${start}T00:00:00+07:00`).lte("occurred_at", `${end}T23:59:59+07:00`);
+      let query = admin.from("transactions").select("amount").eq("user_id", userId).eq("status", "active").eq("type", "expense").eq("counts_toward_personal_totals", true).gte("occurred_at", `${start}T00:00:00+07:00`).lte("occurred_at", `${end}T23:59:59+07:00`);
       if (budget.category_id) query = query.eq("category_id", budget.category_id);
       const { data: expenses, error: expenseError } = await query;
       if (expenseError) throw new Error(`Budget usage lookup failed: ${expenseError.message}`);
@@ -1004,7 +1004,7 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
     await handleMessage(admin, { message_id: 0, chat: { id: chatId, type: "private" }, from: { id: telegramUserId }, text: "/transaksi" });
   } else if (data === "report:previous") {
     const { start, end } = getPeriodRange("last_month");
-    const { data: rows, error: reportError } = await admin.from("transactions").select("type,amount").eq("user_id", connection.user_id).eq("status", "active").gte("occurred_at", start).lte("occurred_at", end);
+    const { data: rows, error: reportError } = await admin.from("transactions").select("type,amount").eq("user_id", connection.user_id).eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", start).lte("occurred_at", end);
     if (reportError) throw new Error(`Previous month report failed: ${reportError.message}`);
     const income = (rows ?? []).filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0);
     const expense = (rows ?? []).filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0);

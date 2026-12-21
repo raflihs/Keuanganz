@@ -65,6 +65,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         await sendTransactionNotifications(supabase, user.id, {
           type: "expense",
           amount: parsed.data.amount,
+          counts_toward_personal_totals: false,
           category_id: allocation?.category_id ?? null,
           occurred_at: parsed.data.paid_at,
           description: `Dana: ${fund?.name ?? "Finora"} — ${allocation?.name ?? "Pembayaran"}`,

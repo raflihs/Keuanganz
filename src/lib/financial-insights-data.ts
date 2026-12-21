@@ -28,7 +28,7 @@ export async function loadInsightInput(
   for (let offset = 0; offset < 10000; offset += 1000) {
     const { data, error } = await supabase.from("transactions")
       .select("id,type,amount,occurred_at,account_id,category_id,description,category:categories(name)")
-      .eq("status", "active")
+      .eq("status", "active").eq("counts_toward_personal_totals", true)
       .gte("occurred_at", historyStart)
       .lte("occurred_at", now.toISOString())
       .order("occurred_at", { ascending: true })
