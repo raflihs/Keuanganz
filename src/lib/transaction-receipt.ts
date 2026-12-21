@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getReceiptImageFormat, MAX_TRANSACTION_RECEIPT_BYTES } from "@/lib/receipt-image";
+import { compressReceiptImage, MAX_TRANSACTION_RECEIPT_BYTES } from "@/lib/receipt-image";
 
 export const TRANSACTION_RECEIPT_BUCKET = "transaction-receipts";
 
@@ -10,9 +10,10 @@ export async function uploadTransactionReceipt(
   transactionId: string,
   bytes: Uint8Array,
 ) {
-  const format = getReceiptImageFormat(bytes);
+  const compressed = await compressReceiptImage(bytes);
+  const format = compressed.format;
   const path = `${userId}/${transactionId}/${crypto.randomUUID()}.${format.extension}`;
-  const { error } = await supabase.storage.from(TRANSACTION_RECEIPT_BUCKET).upload(path, bytes, {
+  const { error } = await supabase.storage.from(TRANSACTION_RECEIPT_BUCKET).upload(path, compressed.bytes, {
     contentType: format.contentType,
     upsert: false,
   });
@@ -44,12 +45,12 @@ export async function uploadTelegramReceipt(
     throw new Error(info?.description ?? "Foto nota tidak dapat diambil dari Telegram.");
   }
   if (info.result?.file_size && info.result.file_size > MAX_TRANSACTION_RECEIPT_BYTES) {
-    throw new Error("Foto nota maksimal berukuran 5 MB.");
+    throw new Error("Foto nota maksimal berukuran 4 MB.");
   }
   const imageResponse = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`);
   if (!imageResponse.ok) throw new Error("Foto nota tidak dapat diunduh dari Telegram.");
   const contentLength = Number(imageResponse.headers.get("content-length") ?? 0);
-  if (contentLength > MAX_TRANSACTION_RECEIPT_BYTES) throw new Error("Foto nota maksimal berukuran 5 MB.");
+  if (contentLength > MAX_TRANSACTION_RECEIPT_BYTES) throw new Error("Foto nota maksimal berukuran 4 MB.");
   const bytes = new Uint8Array(await imageResponse.arrayBuffer());
   return uploadTransactionReceipt(supabase, userId, transactionId, bytes);
 }

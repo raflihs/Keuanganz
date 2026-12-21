@@ -433,7 +433,7 @@ export function FundManager() {
       <label className="text-sm text-slate-300">Jenis dana<select name="fund_type" defaultValue="family_trust" className={fieldClass}>{Object.entries(fundTypeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label className="text-sm text-slate-300 md:col-span-2">Tujuan penggunaan<input required name="purpose" maxLength={1000} className={fieldClass} placeholder="Transfer keluarga, tagihan, operasional"/></label>
       <label className="text-sm text-slate-300">Catatan<input name="notes" maxLength={2000} className={fieldClass}/></label>
-      <label className="text-sm text-slate-300">Bukti penerimaan (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2 file:py-1`}/></label>
+      <label className="text-sm text-slate-300">Bukti penerimaan (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2 file:py-1`}/><span className="mt-1 block text-xs text-slate-500">Gambar besar otomatis dikompres sebelum disimpan (maksimal 4 MB).</span></label>
       <div className="flex flex-col gap-2 rounded-lg border border-white/10 p-3 md:col-span-2 xl:col-span-3">
         <label className="flex items-center gap-2 text-sm text-slate-200"><input type="checkbox" checked={incomeEnabled} onChange={(event) => setIncomeEnabled(event.target.checked)} className="accent-emerald-400"/>Hitung dana ini sebagai pendapatan pribadi</label>
         <p className="text-xs text-slate-500">Jika tidak dicentang, penerimaan hanya menambah saldo rekening dan tidak masuk laporan pendapatan.</p>
@@ -497,7 +497,7 @@ export function FundManager() {
           <label className="text-sm text-slate-300">Nominal pengembalian<input required name="amount" type="number" min="1" max={selectedTotals.unallocated} step="1" className={fieldClass}/></label>
           <label className="text-sm text-slate-300">Rekening sumber<select required name="account_id" defaultValue={selectedFund.account_id} className={fieldClass}>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
           <label className="text-sm text-slate-300">Tanggal pengembalian<input required name="returned_at" type="datetime-local" defaultValue={localDateTimeValue()} className={fieldClass}/></label>
-          <label className="text-sm text-slate-300">Bukti pengembalian (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/></label>
+          <label className="text-sm text-slate-300">Bukti pengembalian (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/><span className="mt-1 block text-xs text-slate-500">Gambar besar otomatis dikompres sebelum disimpan (maksimal 4 MB).</span></label>
           <label className="text-sm text-slate-300 sm:col-span-2">Catatan<input name="notes" maxLength={2000} className={fieldClass}/></label>
           <div className="flex justify-end gap-3 sm:col-span-2"><button type="button" onClick={() => setReturnOpen(false)} className="px-3 py-2 text-sm text-slate-400">Batal</button><button disabled={busy} className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50">Konfirmasi pengembalian</button></div>
         </form>}
@@ -540,7 +540,7 @@ export function FundManager() {
         <label className="block text-sm text-slate-300">Rekening sumber<select required name="account_id" defaultValue={selectedFund.account_id} className={fieldClass}>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
         <label className="block text-sm text-slate-300">Tanggal pembayaran<input required name="paid_at" type="datetime-local" defaultValue={localDateTimeValue()} className={fieldClass}/></label>
         <label className="block text-sm text-slate-300">Metode pembayaran<input name="payment_method" maxLength={60} className={fieldClass} placeholder="Transfer, tunai"/></label>
-        <label className="block text-sm text-slate-300">Bukti transaksi (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/></label>
+        <label className="block text-sm text-slate-300">Bukti transaksi (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/><span className="mt-1 block text-xs text-slate-500">Gambar besar otomatis dikompres sebelum disimpan (maksimal 4 MB).</span></label>
         <label className="block text-sm text-slate-300">Catatan<input name="notes" maxLength={2000} className={fieldClass}/></label>
         <div className="flex justify-end gap-3"><button type="button" onClick={() => setPaymentSchedule(null)} className="px-3 py-2 text-sm text-slate-400">Batal</button><button disabled={busy} className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50">{busy ? "Menyimpan…" : "Konfirmasi dan catat"}</button></div>
       </form>
