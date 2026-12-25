@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import {
   Activity, BarChart3, Bot, BriefcaseBusiness, Database, HardDrive, LayoutDashboard,
-  ListChecks, LogOut, ShieldCheck, Settings, Users,
+  ListChecks, LogOut, ShieldCheck, Settings, Sparkles, Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { signOut } from "@/app/actions/auth";
@@ -18,6 +18,7 @@ const links: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/admin/analytics", label: "User Analytics", icon: BarChart3 },
   { href: "/admin/activity", label: "Activity Logs", icon: Activity },
   { href: "/admin/api", label: "API Monitoring", icon: BriefcaseBusiness },
+  { href: "/admin/gemini", label: "Gemini Usage", icon: Sparkles },
   { href: "/admin/security", label: "Security", icon: ShieldCheck },
   { href: "/admin/telegram", label: "Telegram", icon: Bot },
   { href: "/admin/jobs", label: "Background Jobs", icon: ListChecks },

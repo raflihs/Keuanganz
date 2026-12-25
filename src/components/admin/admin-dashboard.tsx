@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, AlertTriangle, Database, HardDrive, RefreshCw, ShieldCheck, Users } from "lucide-react";
+import { Activity, AlertTriangle, Database, HardDrive, RefreshCw, ShieldCheck, Sparkles, Users } from "lucide-react";
 
 type OverviewData = {
   updatedAt: string;
@@ -32,6 +32,21 @@ type OverviewData = {
   systemEvents: { id: number; status: string; created_at: string }[];
   jobLogs: { id: number; job_name: string; status: string; started_at: string; completed_at: string | null; duration_ms: number | null; error_message: string | null }[];
   alerts: { id: number; level: string; title: string; message: string; status: string; created_at: string }[];
+  geminiUsage: {
+    configured: boolean;
+    model: string;
+    assistantResponses: number;
+    assistantModels: { model: string; count: number }[];
+    assistantHistory: { id: string; model: string; created_at: string }[];
+    geminiContentRuns: number;
+    fallbackContentRuns: number;
+    contentRuns: { content_date: string; content_type: string; source_type: "gemini" | "fallback"; created_at: string }[];
+    geminiWrapped: number;
+    wrappedRuns: { claimed_at: string }[];
+    assistantRateLimitRequests: number;
+    contentRateLimitRequests: number;
+    providerUsageAvailable: boolean;
+  };
 };
 
 function formatBytes(bytes: number | null) {
@@ -97,6 +112,40 @@ export function AdminDashboard({ module }: { module: string }) {
     storage: Math.round(item.storage_bytes / 1024),
     users: item.auth_users,
   })), [data]);
+
+  const geminiChart = useMemo(() => {
+    if (!data) return [];
+    const now = new Date();
+    let cutoff = new Date(0);
+    if (period === "today") cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (period === "7") cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    if (period === "30") cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    if (period === "90") cutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+    if (period === "year") cutoff = new Date(now.getFullYear(), 0, 1);
+    const buckets = new Map<string, number>();
+    for (const item of data.geminiUsage.assistantHistory) {
+      const date = new Date(item.created_at);
+      if (date >= cutoff) {
+        const key = date.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
+        buckets.set(key, (buckets.get(key) ?? 0) + 1);
+      }
+    }
+    for (const item of data.geminiUsage.contentRuns) {
+      const date = new Date(item.created_at);
+      if (item.source_type === "gemini" && date >= cutoff) {
+        const key = date.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
+        buckets.set(key, (buckets.get(key) ?? 0) + 1);
+      }
+    }
+    for (const item of data.geminiUsage.wrappedRuns) {
+      const date = new Date(item.claimed_at);
+      if (date >= cutoff) {
+        const key = date.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
+        buckets.set(key, (buckets.get(key) ?? 0) + 1);
+      }
+    }
+    return [...buckets.entries()].map(([date, usage]) => ({ date, usage })).reverse();
+  }, [data, period]);
 
   if (loading) return <p className="text-sm text-slate-500">Memuat data monitoring aktual…</p>;
   if (error) return <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-4 text-sm text-rose-300">{error}</p>;
@@ -197,6 +246,36 @@ export function AdminDashboard({ module }: { module: string }) {
       {module === "users" && <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5"><h2 className="font-medium">Registered users</h2><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[860px] text-left text-xs"><thead className="text-slate-500"><tr><th className="p-3">User</th><th className="p-3">Email</th><th className="p-3">Registered</th><th className="p-3">Last active</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead><tbody>{data.users.map((user) => <tr key={user.id} className="border-t border-slate-800/70"><td className="p-3">{user.name ?? user.id.slice(0, 8)}</td><td className="p-3 text-slate-400">{user.email ?? "Tidak tersedia"}</td><td className="p-3">{formatTimestamp(user.createdAt)}</td><td className="p-3">{user.lastActiveAt ? formatTimestamp(user.lastActiveAt) : "Belum aktif"}</td><td className="p-3"><span className={`rounded-full px-2 py-1 ${user.status === "suspended" ? "bg-rose-400/10 text-rose-300" : "bg-emerald-400/10 text-emerald-300"}`}>{user.status}</span></td><td className="p-3"><button type="button" onClick={() => void updateUserStatus(user.id, user.status !== "suspended")} className="rounded-md border border-slate-700 px-2 py-1 text-slate-300 hover:bg-white/[0.04]">{user.status === "suspended" ? "Aktifkan" : "Nonaktifkan"}</button></td></tr>)}</tbody></table></div></section>}
 
       {module === "analytics" && <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5"><h2 className="font-medium">Active users</h2><div className="mt-4 grid gap-3 sm:grid-cols-3"><Card title="DAU" value={summary.activeToday} detail="Aktif dalam 24 jam" icon={Users}/><Card title="WAU" value={summary.active7d} detail="Aktif dalam 7 hari" icon={Users}/><Card title="MAU" value={summary.active30d} detail="Aktif dalam 30 hari" icon={Users}/></div><p className="mt-4 text-xs text-slate-500">DAU/WAU/MAU dihitung dari `last_sign_in_at` yang aktual. Penurunan atau kenaikan historis belum dapat dihitung sampai snapshot berjalan berkala.</p></section>}
+
+      {module === "gemini" && <>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Card title="Gemini status" value={data.geminiUsage.configured ? "Configured" : "Not configured"} detail={data.geminiUsage.model} icon={Sparkles}/>
+          <Card title="Assistant responses" value={data.geminiUsage.assistantResponses} detail="Riwayat jawaban Gemini tersimpan" icon={Sparkles}/>
+          <Card title="Gemini content runs" value={data.geminiUsage.geminiContentRuns} detail={`${data.geminiUsage.fallbackContentRuns} fallback generation tercatat`} icon={Sparkles}/>
+          <Card title="Monthly Wrapped Gemini" value={data.geminiUsage.geminiWrapped} detail={`${data.geminiUsage.wrappedRuns.length} klaim pembuatan wrapped tercatat`} icon={Sparkles}/>
+        </div>
+        <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5">
+          <h2 className="font-medium">Penggunaan tercatat berdasarkan tanggal</h2>
+          <p className="mt-1 text-xs text-slate-500">Menggabungkan riwayat jawaban asisten, generation konten Gemini, dan wrapped AI. Tidak memuat pertanyaan, jawaban, atau konteks keuangan.</p>
+          {geminiChart.length ? <div className="mt-5 h-72"><ResponsiveContainer width="100%" height="100%"><BarChart data={geminiChart}><CartesianGrid stroke="#1e293b" vertical={false}/><XAxis dataKey="date" tick={{ fill:"#64748b", fontSize:11 }}/><YAxis allowDecimals={false} tick={{ fill:"#64748b", fontSize:11 }}/><Tooltip contentStyle={{ background:"#0c1117", border:"1px solid #1e293b", borderRadius:8 }}/><Bar dataKey="usage" name="Penggunaan tercatat" fill="#a78bfa" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div> : <p className="mt-5 rounded-lg border border-slate-800 p-4 text-sm text-slate-500">Belum ada penggunaan Gemini yang tersimpan pada periode ini.</p>}
+        </section>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5">
+            <h2 className="font-medium">Model usage</h2>
+            <div className="mt-4 space-y-2">{data.geminiUsage.assistantModels.map((item) => <div key={item.model} className="flex items-center justify-between rounded-lg border border-slate-800 px-3 py-2 text-xs"><span className="text-slate-300">{item.model}</span><span className="text-violet-300">{item.count} respons</span></div>)}</div>
+            {!data.geminiUsage.assistantModels.length && <p className="mt-4 text-sm text-slate-500">Belum ada riwayat model asisten.</p>}
+          </section>
+          <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5">
+            <h2 className="font-medium">Usage limits &amp; provider quota</h2>
+            <dl className="mt-4 space-y-3 text-xs">
+              <div className="flex justify-between gap-3 border-b border-slate-800 pb-3"><dt className="text-slate-500">Assistant rate-limit requests</dt><dd className="text-slate-300">{data.geminiUsage.assistantRateLimitRequests}</dd></div>
+              <div className="flex justify-between gap-3 border-b border-slate-800 pb-3"><dt className="text-slate-500">Content rate-limit requests</dt><dd className="text-slate-300">{data.geminiUsage.contentRateLimitRequests}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Provider billing/quota</dt><dd className="text-right text-amber-300">Tidak tersedia</dd></div>
+            </dl>
+            <p className="mt-4 text-[11px] text-slate-500">Quota biaya/total token provider tidak diklaim. Tampilkan hanya Google AI Studio atau API billing yang terintegrasi secara resmi.</p>
+          </section>
+        </div>
+      </>}
 
       {(module === "activity" || module === "api" || module === "security" || module === "telegram" || module === "jobs" || module === "settings") && <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5">
         {module === "activity" && <><h2 className="font-medium">Activity logs</h2><div className="mt-4 space-y-2">{data.activityEvents.map((event) => <div key={event.id} className="rounded-lg border border-slate-800 p-3 text-xs"><span className="text-slate-200">{event.event_type}</span><span className="ml-2 text-slate-500">{event.source} · {formatTimestamp(event.created_at)}</span></div>)}</div>{!data.activityEvents.length && <p className="mt-4 text-sm text-slate-500">Belum ada event aktivitas yang tercatat.</p>}</>}
