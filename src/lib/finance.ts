@@ -31,15 +31,21 @@ export function calculateSavingRate(income: number, expense: number) {
   return income === 0 ? null : ((income - expense) / income) * 100;
 }
 
+export function isPersonalTransaction(transaction: { counts_toward_personal_totals?: boolean }) {
+  return transaction.counts_toward_personal_totals !== false;
+}
+
 export type AccountMovement = {
   type: "income" | "expense" | "transfer";
   amount: number | string;
   account_id: string;
   transfer_account_id: string | null;
+  counts_toward_personal_totals?: boolean;
 };
 
 export function calculateAccountBalance(initialBalance: number | string, accountId: string, transactions: AccountMovement[]) {
   return transactions.reduce((balance, transaction) => {
+    if (!isPersonalTransaction(transaction)) return balance;
     const amount = Number(transaction.amount);
     if (transaction.account_id === accountId) {
       if (transaction.type === "income") return balance + amount;

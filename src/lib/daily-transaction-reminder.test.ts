@@ -20,6 +20,16 @@ describe("daily transaction reminder", () => {
     expect(message).toContain("11.00 · Transfer Rp20.000 — Pindah rekening");
   });
 
+  it("excludes third-party fund payments from the personal summary and reminder", () => {
+    const transactions = [
+      { type: "expense" as const, amount: 50_000, description: "Belanja pribadi", occurred_at: "2026-12-17T03:00:00.000Z" },
+      { type: "expense" as const, amount: 200_000, description: "Bayar dana titipan", occurred_at: "2026-12-17T04:00:00.000Z", counts_toward_personal_totals: false },
+    ];
+    const message = formatDailyTransactionReminder(transactions);
+    expect(message).toContain("Pengeluaran: Rp50.000");
+    expect(message).not.toContain("Bayar dana titipan");
+  });
+
   it("limits the displayed list while reporting omitted transactions", () => {
     const transactions = Array.from({ length: 12 }, (_, index) => ({
       type: "expense" as const,

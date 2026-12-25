@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const nextMonth = new Date(`${today}T00:00:00+07:00`).toISOString();
     for (let offset = 0; offset < 10000; offset += 1000) {
       const { data, error } = await admin.from("transactions").select("user_id")
-        .eq("status", "active").gte("occurred_at", start).lt("occurred_at", nextMonth)
+        .eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", start).lt("occurred_at", nextMonth)
         .order("user_id").range(offset, offset + 999);
       if (error) throw new Error(error.message);
       for (const row of data ?? []) userIds.add(row.user_id);

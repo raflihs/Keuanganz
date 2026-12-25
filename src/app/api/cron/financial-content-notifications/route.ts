@@ -107,6 +107,7 @@ export async function GET(request: Request) {
             .select("type,amount")
             .eq("user_id", setting.user_id)
             .eq("status", "active")
+            .eq("counts_toward_personal_totals", true)
             .gte("occurred_at", start)
             .lte("occurred_at", end);
           if (transactionError) throw new Error(`Daily check-in data lookup failed: ${transactionError.message}`);

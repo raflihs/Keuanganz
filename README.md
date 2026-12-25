@@ -87,7 +87,8 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 
 1. Impor repositori ke Vercel dan atur variabel yang tercantum di `.env.example` (jangan pernah mengekspos kunci service-role atau rahasia bot ke browser).
 2. Terapkan migration ke proyek Supabase produksi dan tambahkan URL callback autentikasi produksi.
-3. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC, pengingat/tagihan/ringkasan malam pukul 13.00 UTC, pembuatan konten pukul 17.00 UTC (00.00 WIB), dan 24 pemeriksaan jadwal notifikasi (satu per jam UTC). Setiap Cron hanya berjalan sekali sehari agar kompatibel dengan paket Vercel Hobby. Ringkasan harian dikirim untuk pengguna yang mengaktifkan preferensinya di Pengaturan → Notifikasi.
+3. Untuk Finora Admin Dashboard, terapkan `supabase/migrations/202612250001_admin_monitoring.sql`, lalu atur `FINORA_ADMIN_USER_IDS` dengan daftar UUID Supabase Auth yang boleh membuka `/admin`. Variabel ini opsional untuk bootstrap server-side; role permanen tetap dikelola melalui tabel `public.admin_roles`. Gunakan role `super_admin`, `admin`, atau `viewer` sesuai prinsip least privilege.
+4. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC, pengingat/tagihan/ringkasan malam pukul 13.00 UTC, pembuatan konten pukul 17.00 UTC (00.00 WIB), snapshot admin pukul 18.00 UTC, dan pemeriksaan jadwal notifikasi (satu per jam UTC). Setiap Cron hanya berjalan sekali sehari atau berulang sesuai jadwal agar kompatibel dengan paket Vercel Hobby. Ringkasan harian dikirim untuk pengguna yang mengaktifkan preferensinya di Pengaturan → Notifikasi.
 4. Daftarkan atau perbarui webhook Telegram agar menggunakan URL deployment dan rahasia yang telah diatur.
 5. Aktifkan Supabase Realtime untuk `transactions` (migration menambahkannya ke `supabase_realtime`).
 
@@ -118,7 +119,6 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Catat dana titipan, operasional, perjalanan, kegiatan, bantuan, atau dana bertujuan lain beserta sumber, rekening penerima, tanggal, tujuan, catatan, dan bukti opsional.
 - Dana tidak dihitung sebagai pendapatan pribadi secara default. Jika pengguna secara eksplisit menandainya sebagai pendapatan, dana dan transaksi pemasukan dibuat secara atomik dan saldo rekening tidak dihitung ganda.
 - Bagi dana menjadi alokasi sekali bayar atau berulang (harian, mingguan, bulanan, tahunan, atau interval custom). Server memvalidasi seluruh jadwal dan mencegah alokasi melampaui dana yang belum dialokasikan.
-- Contoh uang sangu Rp1.200.000: buat alokasi Rp300.000 setiap minggu selama 4 minggu. Setiap minggu konfirmasi transfernya satu per satu; tiap jadwal mencatat transaksi pengeluaran tersendiri, dengan bukti foto opsional yang dapat dibuka kembali dari jadwal.
 - Setiap pembayaran meminta konfirmasi dan mencatat rekening sumber, nominal aktual, tanggal, metode, catatan, serta bukti opsional. RPC database membuat transaksi pengeluaran dan catatan pembayaran secara atomik; jadwal yang sama tidak dapat membuat transaksi ganda.
 - Batalkan jadwal, kembalikan sisa dana, atau tandai pengelolaan selesai. Sisa yang tidak digunakan tetap berada di rekening dan tidak otomatis menjadi pendapatan.
 - Dashboard menampilkan dana diterima, alokasi, pembayaran, kewajiban, sisa, progres, pengembalian, aktivitas, serta ekspor CSV, Excel, dan PDF. Riwayat dapat difilter berdasarkan sumber, status, jenis, periode penerimaan, penerima, dan kategori.
@@ -130,7 +130,6 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - Tambah, ubah, dan hapus transaksi pemasukan, pengeluaran, atau transfer.
 - Transaksi yang dihapus dapat dilihat dan dipulihkan dari halaman Transaksi.
 - Form transaksi mendukung nominal Rupiah, kategori, rekening, tanggal, metode pembayaran, keterangan, catatan, dan tag.
-- Input cepat dapat mengisi form dari bahasa sehari-hari, misalnya `pengeluaran 25rb makan SeaBank`; periksa hasil deteksi lalu simpan seperti biasa.
 - Foto nota opsional dapat diunggah untuk pemasukan atau pengeluaran melalui form transaksi website, dan dibuka lewat tautan nota pada daftar transaksi. Telegram menerima foto dengan caption berisi transaksi atau foto terpisah saat transaksi menunggu konfirmasi. Foto disimpan di bucket Supabase privat, hanya dapat diakses pemilik transaksi, dengan format JPEG/PNG/WebP dan batas 4 MB.
 - Cari berdasarkan keterangan, filter menurut jenis transaksi/rekening/kategori/rentang tanggal, urutkan terbaru atau terlama, dan jelajahi hasil dengan pagination.
 - Saat pencatatan baru, aplikasi meminta konfirmasi jika menemukan transaksi dengan jenis, nominal, rekening, kategori, dan waktu yang mirip.

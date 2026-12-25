@@ -17,7 +17,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Sesi tidak valid. Silakan masuk kembali." }, { status: 401 });
   const [{ data: budgets, error }, { data: expenses, error: expenseError }] = await Promise.all([
     supabase.from("budgets").select("id,name,amount,category_id,period_start,period_end,category:categories(name)").order("period_start", { ascending: false }),
-    supabase.from("transactions").select("amount,category_id,occurred_at").eq("type", "expense").eq("status", "active"),
+    supabase.from("transactions").select("amount,category_id,occurred_at").eq("type", "expense").eq("status", "active").eq("counts_toward_personal_totals", true),
   ]);
   if (error || expenseError) {
     console.error("Gagal memuat data anggaran:", error ?? expenseError);

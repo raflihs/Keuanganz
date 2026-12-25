@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const [{ data: categories, error: categoryError }, { data: rules, error: rulesError }, { data: transactions, error: transactionError }] = await Promise.all([
       supabase.from("categories").select("id,name,type").eq("is_active", true),
       supabase.from("transaction_category_rules").select("normalized_pattern,category_id,source").eq("is_active", true),
-      supabase.from("transactions").select("description,category_id,type").eq("status", "active").not("category_id", "is", null)
+      supabase.from("transactions").select("description,category_id,type").eq("status", "active").eq("counts_toward_personal_totals", true).not("category_id", "is", null)
         .eq("type", parsed.data.type)
         .order("occurred_at", { ascending: false }).limit(300),
     ]);

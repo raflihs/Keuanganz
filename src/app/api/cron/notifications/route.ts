@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const [{ data: connection, error: connectionError }, { data: transactions, error: transactionError }] = await Promise.all([
       admin.from("telegram_connections").select("telegram_chat_id").eq("user_id", userId).maybeSingle(),
       setting
-        ? admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").gte("occurred_at", `${today}T00:00:00+07:00`).lte("occurred_at", `${today}T23:59:59.999+07:00`).order("occurred_at", { ascending: false })
+        ? admin.from("transactions").select("type,amount,description,occurred_at").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", `${today}T00:00:00+07:00`).lte("occurred_at", `${today}T23:59:59.999+07:00`).order("occurred_at", { ascending: false })
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (connectionError || transactionError) return NextResponse.json({ error: connectionError?.message ?? transactionError?.message }, { status: 500 });
@@ -204,17 +204,15 @@ export async function GET(request: Request) {
 
     const userRules = (balanceRules ?? []).filter((rule) => rule.user_id === userId);
     if (userRules.length) {
-      const [{ data: accounts, error: accountError }, { data: fundReceipts, error: fundReceiptError }] = await Promise.all([
-        admin.from("accounts").select("id,name,initial_balance").eq("user_id", userId).eq("is_active", true),
-        admin.from("managed_funds").select("account_id,amount_received,income_transaction_id").eq("user_id", userId),
-      ]);
-      if (accountError || fundReceiptError) return NextResponse.json({ error: accountError?.message ?? fundReceiptError?.message }, { status: 500 });
+      const { data: accounts, error: accountError } = await admin.from("accounts").select("id,name,initial_balance").eq("user_id", userId).eq("is_active", true);
+      if (accountError) return NextResponse.json({ error: accountError.message }, { status: 500 });
       const movements: { id: string; type: string; amount: number; account_id: string; transfer_account_id: string | null }[] = [];
       for (let offset = 0; offset < 10000; offset += 1000) {
         const { data: batch, error: movementError } = await admin.from("transactions")
           .select("id,type,amount,account_id,transfer_account_id")
           .eq("user_id", userId)
           .eq("status", "active")
+          .eq("counts_toward_personal_totals", true)
           .order("id", { ascending: true })
           .range(offset, offset + 999);
         if (movementError) return NextResponse.json({ error: movementError.message }, { status: 500 });
@@ -222,7 +220,6 @@ export async function GET(request: Request) {
         if ((batch?.length ?? 0) < 1000) break;
         if (offset === 9000) return NextResponse.json({ error: "Pemantauan saldo melebihi 10.000 transaksi." }, { status: 413 });
       }
-      const activeIncomeIds = new Set(movements.filter((transaction) => transaction.type === "income").map((transaction) => transaction.id));
       for (const rule of userRules) {
         const account = (accounts ?? []).find((item) => item.id === rule.account_id);
         if (!account) continue;
@@ -234,9 +231,7 @@ export async function GET(request: Request) {
           }
           if (transaction.type === "transfer" && transaction.transfer_account_id === account.id) return value + amount;
           return value;
-        }, Number(account.initial_balance)) + (fundReceipts ?? [])
-          .filter((fund) => fund.account_id === account.id && (!fund.income_transaction_id || !activeIncomeIds.has(fund.income_transaction_id)))
-          .reduce((sum, fund) => sum + Number(fund.amount_received), 0);
+        }, Number(account.initial_balance));
         if (balance >= Number(rule.threshold_amount)) continue;
         const { error: eventError } = await admin.from("automation_events").insert({
           user_id: userId,

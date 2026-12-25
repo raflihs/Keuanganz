@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   }));
   const data: ReportRow[] = [];
   for (let offset = 0; offset <= 10000; offset += 1000) {
-    const { data: batch, error } = await supabase.from("transactions").select("id,type,amount,description,occurred_at,category:categories(name)").eq("status", "active").gte("occurred_at", start).lte("occurred_at", end).order("occurred_at").range(offset, offset + 999);
+    const { data: batch, error } = await supabase.from("transactions").select("id,type,amount,description,occurred_at,category:categories(name)").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", start).lte("occurred_at", end).order("occurred_at").range(offset, offset + 999);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     if (offset === 10000 && (batch?.length ?? 0) > 0) return NextResponse.json({ error: "Laporan ini memuat lebih dari 10.000 transaksi. Persempit rentang tanggal sebelum mengekspor." }, { status: 413 });
     data.push(...((batch ?? []) as unknown as ReportRow[]));

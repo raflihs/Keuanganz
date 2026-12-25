@@ -36,7 +36,8 @@ export async function GET() {
     for (let offset = 0; offset < 10000; offset += 1000) {
       const { data, error } = await supabase.from("transactions")
         .select("id,type,amount,description,occurred_at,category_id,category:categories(name)")
-        .eq("status", "active").gte("occurred_at", startInstant).lte("occurred_at", new Date().toISOString())
+        .eq("status", "active").eq("counts_toward_personal_totals", true)
+        .gte("occurred_at", startInstant).lte("occurred_at", new Date().toISOString())
         .order("occurred_at", { ascending: true }).range(offset, offset + 999);
       if (error) throw new Error(error.message);
       const rows = (data ?? []) as unknown as (Omit<DashboardTransaction, "category_name"> & {
