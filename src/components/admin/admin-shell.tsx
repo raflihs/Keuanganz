@@ -13,6 +13,7 @@ import { signOut } from "@/app/actions/auth";
 const links: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/database", label: "Database", icon: Database },
+  { href: "/admin/integrity", label: "Data Integrity", icon: Database },
   { href: "/admin/storage", label: "Storage", icon: HardDrive },
   { href: "/admin/users", label: "User Management", icon: Users },
   { href: "/admin/analytics", label: "User Analytics", icon: BarChart3 },
@@ -20,6 +21,8 @@ const links: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/admin/api", label: "API Monitoring", icon: BriefcaseBusiness },
   { href: "/admin/gemini", label: "Gemini Usage", icon: Sparkles },
   { href: "/admin/security", label: "Security", icon: ShieldCheck },
+  { href: "/admin/suspicious", label: "Suspicious Activity", icon: ShieldCheck },
+  { href: "/admin/admin-audit", label: "Admin Access History", icon: Activity },
   { href: "/admin/telegram", label: "Telegram", icon: Bot },
   { href: "/admin/jobs", label: "Background Jobs", icon: ListChecks },
   { href: "/admin/settings", label: "System Settings", icon: Settings },

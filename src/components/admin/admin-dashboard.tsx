@@ -67,6 +67,214 @@ function Card({ title, value, detail, icon: Icon }: { title: string; value: stri
   </article>;
 }
 
+type IntegrityScan = {
+  id: string;
+  status: "running" | "completed" | "failed";
+  started_at: string;
+  completed_at: string | null;
+  findings_count: number;
+  critical_count: number;
+  warning_count: number;
+  information_count: number;
+};
+
+type IntegrityFinding = {
+  id: string;
+  severity: "critical" | "warning" | "information";
+  code: string;
+  title: string;
+  description: string;
+  recommendation: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  status: "open" | "investigating" | "resolved" | "accepted_risk";
+  metadata: Record<string, unknown>;
+  created_at: string;
+};
+
+type SuspiciousEvent = {
+  id: string;
+  user_id: string | null;
+  event_type: string;
+  source: string;
+  risk_level: "low" | "medium" | "high" | "critical";
+  indicator: Record<string, unknown>;
+  status: "open" | "investigating" | "resolved" | "false_positive";
+  detected_at: string;
+};
+
+type AdminAuditLog = {
+  id: number;
+  admin_id: string | null;
+  action: string;
+  module: string;
+  status: "success" | "failed" | "blocked";
+  metadata: Record<string, unknown>;
+  created_at: string;
+};
+
+function Stage1Section({ module }: { module: string }) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [scans, setScans] = useState<IntegrityScan[]>([]);
+  const [selectedScan, setSelectedScan] = useState("");
+  const [findings, setFindings] = useState<IntegrityFinding[]>([]);
+  const [suspiciousEvents, setSuspiciousEvents] = useState<SuspiciousEvent[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [actionMessage, setActionMessage] = useState("");
+
+  const loadIntegrity = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/integrity", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Riwayat integritas tidak dapat dimuat.");
+      setScans(result.scans ?? []);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Riwayat integritas tidak dapat dimuat.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadSuspicious = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/suspicious", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Deteksi mencurigakan tidak dapat dimuat.");
+      setSuspiciousEvents(result.events ?? []);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Deteksi mencurigakan tidak dapat dimuat.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        if (module === "integrity") {
+          const response = await fetch("/api/admin/integrity", { cache: "no-store" });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error ?? "Riwayat integritas tidak dapat dimuat.");
+          if (active) setScans(result.scans ?? []);
+        } else if (module === "suspicious") {
+          const response = await fetch("/api/admin/suspicious", { cache: "no-store" });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error ?? "Deteksi mencurigakan tidak dapat dimuat.");
+          if (active) setSuspiciousEvents(result.events ?? []);
+        } else if (module === "admin-audit") {
+          const response = await fetch("/api/admin/audit", { cache: "no-store" });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error ?? "Audit administrator tidak dapat dimuat.");
+          if (active) setAuditLogs(result.logs ?? []);
+        }
+      } catch (reason) {
+        if (active) setError(reason instanceof Error ? reason.message : "Data tidak dapat dimuat.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [module]);
+
+  async function runIntegrityScan() {
+    setActionMessage("");
+    const response = await fetch("/api/admin/integrity", { method: "POST" });
+    const result = await response.json();
+    if (!response.ok) setActionMessage(result.error ?? "Scan gagal.");
+    else {
+      setActionMessage(`Scan selesai: ${result.findingsCount} temuan.`);
+      await loadIntegrity();
+    }
+  }
+
+  async function openIntegrityScan(scanId: string) {
+    setSelectedScan(scanId);
+    const response = await fetch(`/api/admin/integrity?scanId=${encodeURIComponent(scanId)}`, { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) setActionMessage(result.error ?? "Detail scan tidak dapat dimuat.");
+    else setFindings(result.findings ?? []);
+  }
+
+  async function updateFinding(findingId: string, status: "investigating" | "resolved" | "accepted_risk") {
+    const note = window.prompt("Catatan penanganan (maks. 500 karakter, opsional):") ?? "";
+    const response = await fetch(`/api/admin/integrity/findings/${findingId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status, note }),
+    });
+    const result = await response.json();
+    if (!response.ok) setActionMessage(result.error ?? "Status temuan gagal diperbarui.");
+    else {
+      setActionMessage("Status temuan diperbarui.");
+      if (selectedScan) await openIntegrityScan(selectedScan);
+    }
+  }
+
+  async function runSuspiciousDetection() {
+    setActionMessage("");
+    const response = await fetch("/api/admin/suspicious", { method: "POST" });
+    const result = await response.json();
+    if (!response.ok) setActionMessage(result.error ?? "Deteksi gagal dijalankan.");
+    else {
+      setActionMessage(`${result.created} pola baru terdeteksi.`);
+      await loadSuspicious();
+    }
+  }
+
+  async function updateSuspiciousEvent(eventId: string, status: "investigating" | "resolved" | "false_positive") {
+    const response = await fetch(`/api/admin/suspicious/${eventId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const result = await response.json();
+    if (!response.ok) setActionMessage(result.error ?? "Status investigasi gagal diperbarui.");
+    else {
+      setActionMessage("Status investigasi diperbarui.");
+      await loadSuspicious();
+    }
+  }
+
+  if (module !== "integrity" && module !== "suspicious" && module !== "admin-audit") return null;
+
+  return (
+    <div className="space-y-5">
+      {actionMessage && <p role="status" className="rounded-lg border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs text-slate-300">{actionMessage}</p>}
+      {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
+      {loading && <p className="text-sm text-slate-500">Memuat data Stage 1…</p>}
+
+      {module === "integrity" && !loading && <>
+        <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="font-medium">Data Integrity Checker</h2><p className="mt-1 text-xs text-slate-500">Scan read-only tanpa perubahan atau penghapusan data keuangan.</p></div>
+            <button type="button" onClick={() => void runIntegrityScan()} className="rounded-lg bg-cyan-400 px-3 py-2 text-xs font-semibold text-[#07120f]">Scan Now</button>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-4"><Card title="Scans" value={scans.length} detail="30 riwayat terbaru" icon={Database}/><Card title="Latest findings" value={scans[0]?.findings_count ?? 0} detail="Jumlah temuan scan terakhir" icon={Activity}/><Card title="Critical" value={scans[0]?.critical_count ?? 0} detail="Integritas berisiko" icon={AlertTriangle}/><Card title="Warning" value={scans[0]?.warning_count ?? 0} detail="Data mencurigakan" icon={ShieldCheck}/></div>
+        </section>
+        <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5">
+          <h2 className="font-medium">Riwayat pemeriksaan</h2>
+          <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="text-slate-500"><tr><th className="p-3">Waktu</th><th className="p-3">Status</th><th className="p-3">Critical</th><th className="p-3">Warning</th><th className="p-3">Information</th><th className="p-3">Aksi</th></tr></thead><tbody>{scans.map((scan) => <tr key={scan.id} className="border-t border-slate-800/70"><td className="p-3">{formatTimestamp(scan.started_at)}</td><td className="p-3">{scan.status}</td><td className="p-3 text-rose-300">{scan.critical_count}</td><td className="p-3 text-amber-300">{scan.warning_count}</td><td className="p-3 text-sky-300">{scan.information_count}</td><td className="p-3"><button type="button" onClick={() => void openIntegrityScan(scan.id)} className="mr-2 rounded-md border border-slate-700 px-2 py-1">Detail</button>{<a href={`/api/admin/integrity?scanId=${encodeURIComponent(scan.id)}&format=csv`} className="text-cyan-300">CSV</a>}</td></tr>)}</tbody></table></div>
+        </section>
+        {selectedScan && <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5"><h2 className="font-medium">Detail temuan</h2><div className="mt-4 space-y-3">{findings.map((finding) => <article key={finding.id} className="rounded-lg border border-slate-800 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><span className={`rounded-full px-2 py-1 text-[10px] ${finding.severity === "critical" ? "bg-rose-400/10 text-rose-300" : finding.severity === "warning" ? "bg-amber-400/10 text-amber-300" : "bg-sky-400/10 text-sky-300"}`}>{finding.severity}</span><h3 className="mt-2 text-sm font-medium text-slate-200">{finding.title}</h3></div><span className="text-xs text-slate-500">{finding.status}</span></div><p className="mt-3 text-xs leading-5 text-slate-400">{finding.description}</p><p className="mt-2 text-xs text-cyan-300">Rekomendasi: {finding.recommendation}</p><div className="mt-3 flex gap-2"><button type="button" onClick={() => void updateFinding(finding.id, "investigating")} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Investigasi</button><button type="button" onClick={() => void updateFinding(finding.id, "resolved")} className="rounded-md border border-emerald-400/20 px-2 py-1 text-xs text-emerald-300">Resolved</button><button type="button" onClick={() => void updateFinding(finding.id, "accepted_risk")} className="rounded-md border border-amber-400/20 px-2 py-1 text-xs text-amber-300">Terima Risiko</button></div></article>)}</div></section>}
+      </>}
+
+      {module === "suspicious" && !loading && <>
+        <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-medium">Suspicious Activity Detection</h2><p className="mt-1 text-xs text-slate-500">Deteksi berbasis threshold; tidak memblokir akun otomatis.</p></div><button type="button" onClick={() => void runSuspiciousDetection()} className="rounded-lg bg-cyan-400 px-3 py-2 text-xs font-semibold text-[#07120f]">Run Detection</button></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><Card title="Open" value={suspiciousEvents.filter((event) => event.status === "open").length} detail="Perlu investigasi" icon={AlertTriangle}/><Card title="High/Critical" value={suspiciousEvents.filter((event) => event.risk_level === "high" || event.risk_level === "critical").length} detail="Risiko tinggi" icon={ShieldCheck}/><Card title="Resolved" value={suspiciousEvents.filter((event) => event.status === "resolved").length} detail="Sudah ditangani" icon={Activity}/></div></section>
+        <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5"><h2 className="font-medium">Riwayat kejadian</h2><div className="mt-4 space-y-2">{suspiciousEvents.map((event) => <article key={event.id} className="rounded-lg border border-slate-800 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-medium">{event.event_type}</h3><p className="mt-1 text-xs text-slate-500">{event.source} · {formatTimestamp(event.detected_at)}</p></div><span className="rounded-full bg-amber-400/10 px-2 py-1 text-xs text-amber-300">{event.risk_level}</span></div><p className="mt-3 text-xs text-slate-400">Status: {event.status} · Indikator: {JSON.stringify(event.indicator)}</p><div className="mt-3 flex gap-2"><button type="button" onClick={() => void updateSuspiciousEvent(event.id, "investigating")} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Investigasi</button><button type="button" onClick={() => void updateSuspiciousEvent(event.id, "resolved")} className="rounded-md border border-emerald-400/20 px-2 py-1 text-xs text-emerald-300">Resolved</button><button type="button" onClick={() => void updateSuspiciousEvent(event.id, "false_positive")} className="rounded-md border border-slate-700 px-2 py-1 text-xs">False Positive</button></div></article>)}</div>{!suspiciousEvents.length && <p className="mt-4 text-sm text-slate-500">Belum ada pola mencurigakan tersimpan.</p>}</section>
+      </>}
+
+      {module === "admin-audit" && !loading && <section className="rounded-xl border border-slate-800 bg-[#0c1117] p-5"><h2 className="font-medium">Admin Access History</h2><div className="mt-4 space-y-2">{auditLogs.map((log) => <article key={log.id} className="rounded-lg border border-slate-800 p-3"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm text-slate-200">{log.action}</p><p className="mt-1 text-xs text-slate-500">{log.module} · {formatTimestamp(log.created_at)}</p></div><span className={`rounded-full px-2 py-1 text-xs ${log.status === "success" ? "bg-emerald-400/10 text-emerald-300" : log.status === "blocked" ? "bg-amber-400/10 text-amber-300" : "bg-rose-400/10 text-rose-300"}`}>{log.status}</span></div>{Object.keys(log.metadata).length > 0 && <p className="mt-2 text-[11px] text-slate-500">{JSON.stringify(log.metadata)}</p>}</article>)}</div>{!auditLogs.length && <p className="mt-4 text-sm text-slate-500">Belum ada aktivitas administrator tercatat.</p>}</section>}
+    </div>
+  );
+}
+
 export function AdminDashboard({ module }: { module: string }) {
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState("");
@@ -202,6 +410,7 @@ export function AdminDashboard({ module }: { module: string }) {
         </div>
       </div>
       {actionMessage && <p role="status" className="rounded-lg border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs text-slate-300">{actionMessage}</p>}
+      {["integrity", "suspicious", "admin-audit"].includes(module) && <Stage1Section module={module}/>}
 
       {(module === "overview" || module === "database" || module === "storage" || module === "analytics") && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card title="Registered users" value={summary.registeredUsers} detail="Data aktual Supabase Auth" icon={Users}/>
