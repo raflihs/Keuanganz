@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity, ArrowLeftRight, Bot, CalendarDays, ChartNoAxesCombined, CircleDollarSign, HandCoins,
-  LayoutDashboard, Menu, Settings, ShieldCheck, Sparkles, Tag, Target, Wallet, X,
+  LayoutDashboard, LifeBuoy, Menu, Settings, ShieldCheck, Sparkles, Tag, Target, Wallet, X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -61,7 +61,7 @@ function NavContent({ close, features, isAdmin }: { close?: () => void; features
           </section>
         ))}
         <div className="border-t border-[var(--border)] pt-4">
-          {[{ href: "/telegram", label: "Bot Telegram", icon: Bot }, { href: "/settings", label: "Pengaturan", icon: Settings }].map(({ href, label, icon: Icon }) => (
+          {[{ href: "/support", label: "Bantuan", icon: LifeBuoy }, { href: "/telegram", label: "Bot Telegram", icon: Bot }, { href: "/settings", label: "Pengaturan", icon: Settings }].map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} onClick={close} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${pathname === href ? "bg-emerald-400/10 text-emerald-200" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"}`}><Icon size={16}/>{label}</Link>
           ))}
           {isAdmin && <Link href="/admin" onClick={close} className={`mt-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${pathname.startsWith("/admin") ? "bg-cyan-400/10 text-cyan-200" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"}`}><ShieldCheck size={16}/>Admin Dashboard</Link>}

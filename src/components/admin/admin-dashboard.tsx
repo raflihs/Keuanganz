@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Activity, AlertTriangle, Database, HardDrive, RefreshCw, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { AdvancedAdminSection } from "@/components/admin/advanced-admin-section";
 
 type OverviewData = {
   updatedAt: string;
@@ -411,6 +412,7 @@ export function AdminDashboard({ module }: { module: string }) {
       </div>
       {actionMessage && <p role="status" className="rounded-lg border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs text-slate-300">{actionMessage}</p>}
       {["integrity", "suspicious", "admin-audit"].includes(module) && <Stage1Section module={module}/>}
+      {["backup","feature-flags","incidents","support","adoption","maintenance","environment","deployment","migrations","privacy","ai-analyst","ai-reports","health","scheduled"].includes(module) && <AdvancedAdminSection module={module}/>}
 
       {(module === "overview" || module === "database" || module === "storage" || module === "analytics") && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card title="Registered users" value={summary.registeredUsers} detail="Data aktual Supabase Auth" icon={Users}/>

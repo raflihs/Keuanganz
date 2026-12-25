@@ -19,7 +19,30 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: maintenance } = await supabase
+    .from("maintenance_settings")
+    .select("enabled,message,estimated_end_at")
+    .eq("id", 1)
+    .maybeSingle();
+  if (maintenance?.enabled) {
+    let isAdmin = false;
+    if (user) {
+      const { data: role } = await supabase
+        .from("admin_roles")
+        .select("role")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      isAdmin = Boolean(role);
+    }
+    const path = request.nextUrl.pathname;
+    const allowed = path === "/maintenance" || path.startsWith("/admin") || path === "/login" || path.startsWith("/api/admin") || path.startsWith("/_next") || path.startsWith("/api/auth");
+    if (!isAdmin && !allowed) {
+      const maintenanceUrl = request.nextUrl.clone();
+      maintenanceUrl.pathname = "/maintenance";
+      return NextResponse.redirect(maintenanceUrl);
+    }
+  }
   return response;
 }
 

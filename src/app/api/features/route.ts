@@ -25,8 +25,20 @@ export async function GET() {
   const { data: profile, error } = await supabase.from("profiles")
     .select("feature_preferences").eq("user_id", user.id).maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const preferences = parseFeaturePreferences(profile?.feature_preferences);
+  const { data: globalFlags } = await supabase
+    .from("feature_flags")
+    .select("key,enabled,beta,starts_at,ends_at");
+  for (const flag of globalFlags ?? []) {
+    const key = flag.key as keyof typeof preferences;
+    if (key in preferences) {
+      const scheduledEnabled = (flag.starts_at ? new Date(flag.starts_at).getTime() <= Date.now() : true)
+        && (flag.ends_at ? new Date(flag.ends_at).getTime() >= Date.now() : true);
+      preferences[key] = Boolean(flag.enabled && !flag.beta && scheduledEnabled);
+    }
+  }
   return NextResponse.json({
-    features: parseFeaturePreferences(profile?.feature_preferences),
+    features: preferences,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
