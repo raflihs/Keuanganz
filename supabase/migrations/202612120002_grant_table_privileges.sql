@@ -21,6 +21,7 @@ to service_role;
 grant usage, select on sequence public.audit_logs_id_seq to service_role;
 
 drop policy if exists telegram_connections_own_data on public.telegram_connections;
+drop policy if exists telegram_connections_read_own on public.telegram_connections;
 create policy telegram_connections_read_own on public.telegram_connections
 for select to authenticated using (user_id = auth.uid());
 
