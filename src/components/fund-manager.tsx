@@ -10,7 +10,7 @@ import { fundFrequencyLabels, fundTypeLabels, getJakartaDate } from "@/lib/fund-
 
 type Account = { id: string; name: string; type: string };
 type Category = { id: string; name: string; type: "income" | "expense" };
-type PaymentRecord = { amount_actual: number | string; paid_at: string; account_id: string; transaction_id: string; payment_method: string | null; notes: string | null } | null;
+type PaymentRecord = { amount_actual: number | string; paid_at: string; account_id: string; transaction_id: string; payment_method: string | null; notes: string | null; receipt_url: string | null } | null;
 type Schedule = { id: string; installment_number: number; scheduled_amount: number | string; due_date: string; status: string; payment: PaymentRecord };
 type Allocation = {
   id: string;
@@ -42,7 +42,7 @@ type Fund = {
   status: string;
   receipt_url: string | null;
   allocations: Allocation[];
-  returns: { amount: number | string; returned_at: string; transaction_id: string }[];
+  returns: { amount: number | string; returned_at: string; transaction_id: string; receipt_url: string | null }[];
   activity: { id: number; entity_type: string; action: string; created_at: string; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null }[];
 };
 type Payload = { funds: Fund[]; accounts: Account[]; categories: Category[] };
@@ -513,13 +513,23 @@ export function FundManager() {
                   const effectiveStatus = !["paid", "cancelled"].includes(schedule.status) && schedule.due_date < getJakartaDate() ? "overdue" : schedule.status;
                   return <div key={schedule.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="flex items-center gap-3"><span className={`grid size-8 place-items-center rounded-lg ${schedule.status === "paid" ? "bg-emerald-400/10 text-emerald-300" : effectiveStatus === "overdue" ? "bg-rose-400/10 text-rose-300" : "bg-white/[0.04] text-slate-400"}`}>{schedule.status === "paid" ? <CheckCircle2 size={15}/> : <CalendarClock size={15}/>}</span><div><p className="text-sm text-slate-200">Pembayaran {schedule.installment_number} · {formatIDR(schedule.scheduled_amount)}</p><p className="text-[11px] text-slate-500">Jadwal {schedule.due_date}{schedule.payment ? ` · Dibayar ${new Date(schedule.payment.paid_at).toLocaleDateString("id-ID")}` : ""}</p></div></div>
-                    <div className="flex flex-wrap items-center gap-2"><StatusBadge status={effectiveStatus}/>{schedule.payment ? <span className="text-[11px] text-slate-500">Transaksi terhubung</span> : selectedFund.status === "active" && <><select aria-label={`Status pembayaran ${schedule.installment_number}`} value={schedule.status} disabled={busy || schedule.status === "paid"} onChange={(event) => setScheduleStatus(schedule, event.target.value)} className="rounded-md border border-white/10 bg-[#0a0f14] px-2 py-1.5 text-xs text-slate-300"><option value="unpaid">Belum dibayar</option><option value="scheduled">Terjadwal</option><option value="awaiting_confirmation">Menunggu konfirmasi</option><option value="cancelled">Dibatalkan</option></select><button disabled={busy || schedule.status === "cancelled"} onClick={() => setPaymentSchedule(schedule)} className="rounded-md bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-[#07120f] disabled:opacity-50">Tandai dibayar</button></>}</div>
+                    <div className="flex flex-wrap items-center gap-2"><StatusBadge status={effectiveStatus}/>{schedule.payment ? <><span className="text-[11px] text-slate-500">Transaksi terhubung</span>{schedule.payment.receipt_url && <a href={schedule.payment.receipt_url} target="_blank" rel="noreferrer" className="text-xs text-emerald-300 underline">Lihat nota</a>}</> : selectedFund.status === "active" && <><select aria-label={`Status pembayaran ${schedule.installment_number}`} value={schedule.status} disabled={busy || schedule.status === "paid"} onChange={(event) => setScheduleStatus(schedule, event.target.value)} className="rounded-md border border-white/10 bg-[#0a0f14] px-2 py-1.5 text-xs text-slate-300"><option value="unpaid">Belum dibayar</option><option value="scheduled">Terjadwal</option><option value="awaiting_confirmation">Menunggu konfirmasi</option><option value="cancelled">Dibatalkan</option></select><button disabled={busy || schedule.status === "cancelled"} onClick={() => setPaymentSchedule(schedule)} className="rounded-md bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-[#07120f] disabled:opacity-50">Tandai dibayar</button></>}</div>
                   </div>;
                 })}
               </div>
             </article>;
           }) : <div className="rounded-xl border border-dashed border-white/10 py-10 text-center"><Clock3 className="mx-auto text-slate-600" size={22}/><p className="mt-2 text-sm text-slate-300">Belum ada alokasi</p><p className="mt-1 text-xs text-slate-500">Tambahkan alokasi agar jadwal penggunaan dana tercatat.</p></div>}
         </div>
+
+        {selectedFund.returns.length > 0 && <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
+          <h3 className="font-medium">Riwayat pengembalian</h3>
+          <div className="mt-3 divide-y divide-white/[0.05]">
+            {selectedFund.returns.map((fundReturn) => <div key={fundReturn.transaction_id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+              <div><p className="text-sm text-slate-200">{formatIDR(fundReturn.amount)}</p><p className="mt-1 text-xs text-slate-500">{new Date(fundReturn.returned_at).toLocaleString("id-ID")}</p></div>
+              {fundReturn.receipt_url && <a href={fundReturn.receipt_url} target="_blank" rel="noreferrer" className="text-xs text-emerald-300 underline">Lihat nota</a>}
+            </div>)}
+          </div>
+        </section>}
 
         {selectedFund.activity.length > 0 && <details className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><summary className="cursor-pointer text-sm font-medium">Riwayat aktivitas ({selectedFund.activity.length})</summary><div className="mt-3 space-y-3">{selectedFund.activity.slice(0, 30).map((item) => {
           const record = item.new_data ?? item.old_data;

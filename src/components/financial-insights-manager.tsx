@@ -5,8 +5,9 @@ import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from "recharts";
-import { Activity, RefreshCw, Sparkles } from "lucide-react";
+import { Activity, RefreshCw, Send, Sparkles } from "lucide-react";
 import { formatIDR } from "@/lib/finance";
+import type { WeeklyFinancialAdvice } from "@/lib/weekly-financial-advice";
 
 type ForecastPoint = {
   days: number;
@@ -86,6 +87,31 @@ export function FinancialInsightsManager() {
   });
   const [simulation, setSimulation] = useState<SimulationPoint[] | null>(null);
   const [simulating, setSimulating] = useState(false);
+  const [weeklyAdvice, setWeeklyAdvice] = useState<WeeklyFinancialAdvice | null>(null);
+  const [weeklyAdviceBusy, setWeeklyAdviceBusy] = useState(false);
+  const [weeklyAdviceError, setWeeklyAdviceError] = useState("");
+  const [weeklyAdviceSent, setWeeklyAdviceSent] = useState(false);
+
+  async function requestWeeklyAdvice(sendToTelegram: boolean) {
+    setWeeklyAdviceBusy(true);
+    setWeeklyAdviceError("");
+    setWeeklyAdviceSent(false);
+    try {
+      const response = await fetch("/api/weekly-advice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ send_to_telegram: sendToTelegram }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Saran mingguan tidak dapat dibuat.");
+      setWeeklyAdvice(result.advice);
+      setWeeklyAdviceSent(result.sent);
+    } catch (reason) {
+      setWeeklyAdviceError(reason instanceof Error ? reason.message : "Saran mingguan tidak dapat dibuat.");
+    } finally {
+      setWeeklyAdviceBusy(false);
+    }
+  }
 
   async function load(showLoading = true) {
     if (showLoading) {
@@ -241,6 +267,24 @@ export function FinancialInsightsManager() {
       <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 hover:bg-white/5"><RefreshCw size={15}/> Perbarui data</button>
     </div>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
+
+    <section className="rounded-xl border border-emerald-400/15 bg-[var(--surface)] p-5">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+        <div><div className="flex items-center gap-2"><Sparkles size={16} className="text-emerald-300"/><h2 className="font-medium">Saran dari aktivitas 7 hari</h2></div><p className="mt-1 text-xs leading-5 text-slate-500">Ringkasan dan saran dihitung dari transaksi pribadi, tanpa mengirim rincian ke layanan AI. Transfer dan dana nonpribadi tidak disertakan.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={weeklyAdviceBusy} onClick={() => void requestWeeklyAdvice(false)} className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 disabled:opacity-50">{weeklyAdviceBusy ? "Menganalisis…" : "Analisis 7 hari"}</button>
+          <button type="button" disabled={weeklyAdviceBusy} onClick={() => void requestWeeklyAdvice(true)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-3 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50"><Send size={14}/>{weeklyAdviceBusy ? "Memproses…" : "Analisis & kirim Telegram"}</button>
+        </div>
+      </div>
+      {weeklyAdviceError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{weeklyAdviceError}</p>}
+      {weeklyAdvice && <div aria-live="polite" className="mt-4 space-y-3">
+        <p className="text-xs text-slate-500">Periode: {weeklyAdvice.period} · {weeklyAdvice.transactionCount} transaksi</p>
+        <div className="grid gap-2 sm:grid-cols-3"><div className="rounded-lg bg-white/[0.03] p-3"><p className="text-xs text-slate-500">Pemasukan</p><p className="mt-1 text-sm font-medium text-emerald-300">{formatIDR(weeklyAdvice.income)}</p></div><div className="rounded-lg bg-white/[0.03] p-3"><p className="text-xs text-slate-500">Pengeluaran</p><p className="mt-1 text-sm font-medium text-rose-300">{formatIDR(weeklyAdvice.expense)}</p></div><div className="rounded-lg bg-white/[0.03] p-3"><p className="text-xs text-slate-500">Arus kas bersih</p><p className={`mt-1 text-sm font-medium ${weeklyAdvice.net >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{formatIDR(weeklyAdvice.net)}</p></div></div>
+        {weeklyAdvice.topCategory && <p className="text-xs text-slate-400">Kategori terbesar: {weeklyAdvice.topCategory.name} · {formatIDR(weeklyAdvice.topCategory.amount)}</p>}
+        <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3"><p className="text-xs font-medium text-emerald-200">Saran</p><ul className="mt-2 list-inside list-decimal space-y-1.5 text-sm leading-6 text-slate-300">{weeklyAdvice.recommendations.map((item) => <li key={item}>{item}</li>)}</ul></div>
+        {weeklyAdviceSent && <p role="status" className="text-xs text-emerald-300">Saran berhasil dikirim ke Telegram.</p>}
+      </div>}
+    </section>
 
     <section className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
       <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">

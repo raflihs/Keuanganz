@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { calculateAccountBalance, calculateSavingRate, getPeriodRange, getSixMonthStart } from "@/lib/finance";
 import { formatMissingTransactionChoices } from "@/lib/telegram";
 import { parseNaturalTransaction } from "@/lib/natural-transaction";
+import { extractReceiptTotal } from "@/lib/receipt-total";
+import { analyzeWeeklyTransactions } from "@/lib/weekly-financial-advice";
 
 describe("financial calculations", () => {
   it("uses the Asia/Jakarta calendar day for period boundaries", () => {
@@ -40,6 +42,38 @@ describe("financial calculations", () => {
 
   it("starts the cash-flow chart with the first day of the sixth Jakarta month", () => {
     expect(getSixMonthStart(new Date("2026-12-11T20:00:00.000Z"))).toBe("2026-06-30T17:00:00.000Z");
+  });
+});
+
+describe("receipt total extraction", () => {
+  it("prefers the grand total over item prices and subtotal", () => {
+    expect(extractReceiptTotal("Subtotal Rp20.000\nRoti Rp14.323\nGRAND TOTAL Rp14.323")).toBe(14323);
+  });
+
+  it("recognizes Indonesian total labels and avoids treating change as the total", () => {
+    expect(extractReceiptTotal("Jumlah tagihan 14.323\nTunai 20.000\nKembali 5.677")).toBe(14323);
+  });
+
+  it("returns no suggestion when a receipt has no total line", () => {
+    expect(extractReceiptTotal("Kopi Rp14.323\nRoti Rp8.000")).toBeNull();
+  });
+});
+
+describe("weekly financial advice", () => {
+  it("compares personal income and expenses across the current and previous seven Jakarta days", () => {
+    const advice = analyzeWeeklyTransactions([
+      { type: "expense", amount: 1000, occurred_at: "2026-12-05T17:00:00+00:00", category_id: "food" },
+      { type: "income", amount: 500000, occurred_at: "2026-12-10T03:00:00.000Z", category_id: null },
+      { type: "expense", amount: 200000, occurred_at: "2026-12-10T04:00:00.000Z", category_id: "food" },
+      { type: "expense", amount: 100000, occurred_at: "2026-12-02T03:00:00.000Z", category_id: "food" },
+      { type: "transfer", amount: 300000, occurred_at: "2026-12-10T05:00:00.000Z", category_id: null },
+    ], [{ id: "food", name: "Makanan" }], new Date("2026-12-11T12:00:00.000Z"));
+
+    expect(advice.income).toBe(500000);
+    expect(advice.expense).toBe(201000);
+    expect(advice.previousExpense).toBe(100000);
+    expect(advice.topCategory).toEqual({ name: "Makanan", amount: 201000 });
+    expect(advice.transactionCount).toBe(3);
   });
 });
 

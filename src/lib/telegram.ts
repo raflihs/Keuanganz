@@ -48,6 +48,7 @@ export async function registerTelegramCommands() {
     { command: "saldo", description: "Lihat saldo rekening" },
     { command: "hariini", description: "Ringkasan keuangan hari ini" },
     { command: "aktivitas", description: "Aktivitas dan transaksi keuangan hari ini" },
+    { command: "saran", description: "Saran keuangan dari transaksi 7 hari" },
     { command: "mingguini", description: "Ringkasan keuangan minggu ini" },
     { command: "bulanini", description: "Laporan keuangan bulan ini" },
     { command: "budget", description: "Lihat penggunaan anggaran" },

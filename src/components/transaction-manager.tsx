@@ -8,6 +8,7 @@ import { Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { transactionSchema, type TransactionInput } from "@/lib/schemas";
 import { formatIDR } from "@/lib/finance";
 import { parseNaturalTransaction } from "@/lib/natural-transaction";
+import { extractReceiptTotal } from "@/lib/receipt-total";
 
 type Account = { id: string; name: string };
 type Category = { id: string; name: string; type: string };
@@ -43,6 +44,10 @@ export function TransactionManager() {
   const [busy, setBusy] = useState(false);
   const [tagsInput, setTagsInput] = useState("");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptOcrBusy, setReceiptOcrBusy] = useState(false);
+  const [receiptOcrProgress, setReceiptOcrProgress] = useState<number | null>(null);
+  const [receiptOcrSuggestion, setReceiptOcrSuggestion] = useState<number | null>(null);
+  const [receiptOcrError, setReceiptOcrError] = useState("");
   const [editingReceiptUrl, setEditingReceiptUrl] = useState<string | null>(null);
   const [categorySuggestion, setCategorySuggestion] = useState<{ id: string; name: string; source: string; confidence: number; description: string; type: string } | null>(null);
   const [categorySuggestionError, setCategorySuggestionError] = useState<{ description: string; type: string; message: string } | null>(null);
@@ -55,6 +60,42 @@ export function TransactionManager() {
   const selectedCategoryId = useWatch({ control: form.control, name: "category_id" });
   const description = useWatch({ control: form.control, name: "description" });
   const occurredAt = useWatch({ control: form.control, name: "occurred_at" });
+
+  async function suggestReceiptAmount() {
+    if (!receiptFile) return;
+    setReceiptOcrError("");
+    setReceiptOcrSuggestion(null);
+    setReceiptOcrBusy(true);
+    setReceiptOcrProgress(0);
+    let terminateWorker: (() => Promise<unknown>) | null = null;
+    try {
+      const { createWorker } = await import("tesseract.js");
+      const worker = await createWorker("eng+ind", undefined, {
+        logger: ({ status, progress }) => {
+          if (status === "recognizing text") setReceiptOcrProgress(Math.round(progress * 100));
+        },
+      });
+      terminateWorker = () => worker.terminate();
+      const { data } = await worker.recognize(receiptFile);
+      const amount = extractReceiptTotal(data.text);
+      if (amount === null) {
+        setReceiptOcrError("Nominal total belum terbaca dengan yakin. Silakan periksa foto atau masukkan nominal secara manual.");
+      } else {
+        setReceiptOcrSuggestion(amount);
+      }
+    } catch (reason) {
+      setReceiptOcrError(reason instanceof Error
+        ? `Nota tidak dapat dibaca: ${reason.message}`
+        : "Nota tidak dapat dibaca. Silakan coba lagi atau masukkan nominal secara manual.");
+    } finally {
+      try {
+        if (terminateWorker) await terminateWorker();
+      } finally {
+        setReceiptOcrBusy(false);
+        setReceiptOcrProgress(null);
+      }
+    }
+  }
 
   const refresh = useCallback(async () => {
     const params = new URLSearchParams({ page: String(page), sort, status: showDeleted ? "void" : "active" });
@@ -165,6 +206,8 @@ export function TransactionManager() {
       if (result.warning) setError(result.warning);
       setTagsInput("");
       setReceiptFile(null);
+      setReceiptOcrSuggestion(null);
+      setReceiptOcrError("");
       setEditingReceiptUrl(null);
       form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" });
       setOpen(false); setEditingId(null); await refresh();
@@ -190,6 +233,8 @@ export function TransactionManager() {
   function edit(item: Transaction) {
     setTagsInput(item.tags?.map(({ tag }) => tag?.name).filter(Boolean).join(", ") ?? "");
     setReceiptFile(null);
+    setReceiptOcrSuggestion(null);
+    setReceiptOcrError("");
     setEditingReceiptUrl(item.receipt_url);
     form.reset({
       type: item.type, amount: Number(item.amount), account_id: item.account_id,
@@ -212,6 +257,8 @@ export function TransactionManager() {
     setEditingId(null);
     setTagsInput("");
     setReceiptFile(null);
+    setReceiptOcrSuggestion(null);
+    setReceiptOcrError("");
     setEditingReceiptUrl(null);
     form.reset({
       ...parsed.data,
@@ -226,7 +273,7 @@ export function TransactionManager() {
   return <div className="space-y-5">
     <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div><p className="mb-1 text-sm text-slate-500">Ringkasan / Transaksi</p><h1 className="text-2xl font-semibold">Transaksi</h1><p className="mt-1 text-sm text-slate-400">Catat dan tinjau aktivitas keuangan Anda.</p></div>
-      <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); setReceiptFile(null); setEditingReceiptUrl(null); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
+      <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); setReceiptFile(null); setReceiptOcrSuggestion(null); setReceiptOcrError(""); setEditingReceiptUrl(null); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
     </div>
     {!showDeleted && <section className="rounded-xl border border-emerald-400/15 bg-[var(--surface)] p-4 sm:p-5">
       <h2 className="text-sm font-medium text-slate-200">Pencatatan cepat dengan teks</h2>
@@ -269,7 +316,7 @@ export function TransactionManager() {
           <label className="text-sm text-slate-300">Metode pembayaran<input {...form.register("payment_method")} className={fieldClass} placeholder="Tunai, kartu debit…"/></label>
           <label className="text-sm text-slate-300 sm:col-span-2">Keterangan<input {...form.register("description")} className={fieldClass} placeholder="Untuk apa transaksi ini?"/>{form.formState.errors.description && <span className="text-xs text-rose-300">Keterangan wajib diisi.</span>}</label>
           <label className="text-sm text-slate-300 sm:col-span-2">Catatan<textarea {...form.register("notes")} rows={2} className={fieldClass} placeholder="Catatan opsional"/></label>
-          <label className="text-sm text-slate-300 sm:col-span-2">Foto nota (opsional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const selected = event.target.files?.[0] ?? null; if (selected && selected.size > 4 * 1024 * 1024) { setError("Foto nota maksimal berukuran 4 MB."); event.target.value = ""; setReceiptFile(null); return; } setError(""); setReceiptFile(selected); }} className={fieldClass}/><span className="mt-1 block text-xs text-slate-500">JPEG, PNG, atau WebP, maksimal 4 MB. Gambar besar otomatis dikompres sebelum disimpan.{editingReceiptUrl ? <> Nota tersimpan: <a href={editingReceiptUrl} target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">lihat foto</a>. Unggah foto baru untuk menggantinya.</> : ""}</span></label>
+          <div className="text-sm text-slate-300 sm:col-span-2"><label>Foto nota (opsional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const selected = event.target.files?.[0] ?? null; setReceiptOcrSuggestion(null); setReceiptOcrError(""); if (selected && selected.size > 4 * 1024 * 1024) { setError("Foto nota maksimal berukuran 4 MB."); event.target.value = ""; setReceiptFile(null); return; } setError(""); setReceiptFile(selected); }} className={fieldClass}/></label><span className="mt-1 block text-xs text-slate-500">JPEG, PNG, atau WebP, maksimal 4 MB. Gambar besar otomatis dikompres sebelum disimpan.{editingReceiptUrl ? <> Nota tersimpan: <a href={editingReceiptUrl} target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">lihat foto</a>. Unggah foto baru untuk menggantinya.</> : ""}</span>{receiptFile && <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" disabled={receiptOcrBusy} onClick={() => void suggestReceiptAmount()} className="rounded-md border border-emerald-400/20 px-3 py-1.5 text-xs text-emerald-200 disabled:opacity-50">{receiptOcrBusy ? `Membaca nota${receiptOcrProgress === null ? "…" : ` ${receiptOcrProgress}%`}` : "Deteksi nominal dari nota"}</button>{receiptOcrSuggestion !== null && <><span role="status" className="text-xs text-slate-300">Usulan nominal: {formatIDR(receiptOcrSuggestion)}</span><button type="button" onClick={() => { form.setValue("amount", receiptOcrSuggestion, { shouldValidate: true, shouldDirty: true }); setReceiptOcrError(""); }} className="rounded-md bg-emerald-400 px-3 py-1.5 text-xs font-medium text-[#07120f]">Gunakan {formatIDR(receiptOcrSuggestion)}</button></>}</div>}{receiptOcrError && <p role="alert" className="mt-2 text-xs text-amber-300">{receiptOcrError}</p>}<span className="mt-1 block text-[11px] text-slate-600">Pembacaan berjalan di peramban Anda; foto tidak dikirim untuk OCR. Nominal hanya saran dan tidak berubah sebelum Anda memilih Gunakan.</span></div>
           <label className="text-sm text-slate-300 sm:col-span-2">Tag<input value={tagsInput} onChange={(event) => setTagsInput(event.target.value)} className={fieldClass} placeholder="Pisahkan tag dengan koma"/></label>
           <div className="flex justify-end gap-2 pt-2 sm:col-span-2"><button type="button" onClick={() => { setOpen(false); setEditingId(null); }} className="rounded-lg px-4 py-2.5 text-sm text-slate-400 hover:bg-white/5">Batal</button><button disabled={busy || payload.accounts.length === 0} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] disabled:opacity-50">{busy ? "Menyimpan…" : editingId ? "Simpan perubahan" : "Simpan transaksi"}</button></div>
           {payload.accounts.length === 0 && <p className="text-xs text-amber-300 sm:col-span-2">Buat rekening terlebih dahulu sebelum menambahkan transaksi.</p>}

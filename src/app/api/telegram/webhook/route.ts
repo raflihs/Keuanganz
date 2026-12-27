@@ -7,6 +7,7 @@ import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
 import { formatDailyReportTransactions, type DailyReportTransaction } from "@/lib/telegram-report";
 import { transactionSchema } from "@/lib/schemas";
 import { sendTransactionNotifications } from "@/lib/transaction-notifications";
+import { formatWeeklyFinancialAdvice, loadWeeklyFinancialAdvice } from "@/lib/weekly-financial-advice";
 import { findPotentialDuplicate, inspectNewTransaction } from "@/lib/transaction-anomaly-service";
 import { logSystemError } from "@/lib/system-log";
 import { removeTransactionReceipt, uploadTelegramReceipt } from "@/lib/transaction-receipt";
@@ -280,7 +281,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   if (/^\/help\b/i.test(text)) {
     await reply(chatId, isGroup
       ? "Perintah umum di grup:\n/wisdom — kata bijak\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan\n/challenge — tantangan menabung\n/tutorial — panduan\n\nPerintah saldo, anggaran, target, transaksi, favorit, dan pengaturan hanya tersedia di chat pribadi untuk menjaga privasi."
-      : "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/aktivitas — aktivitas keuangan dan transaksi hari ini\n/mingguini — ringkasan minggu ini\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/dana — lihat dana yang dikelola\n/dana_baru — buat dana baru dengan bahasa alami\n/alokasi — lihat alokasi dana\n/jadwal_dana — lihat pembayaran mendatang\n/riwayat_dana — lihat riwayat penggunaan\n/sisa_dana — lihat saldo dana yang tersisa\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
+      : "Perintah Finora:\n/tutorial — panduan dan contoh penggunaan\n/wisdom — kata bijak keuangan hari ini\n/wisdomnext — kata bijak berikutnya\n/tip — tips keuangan hari ini\n/challenge — tantangan menabung hari ini\n/favoritewisdom — daftar kata bijak favorit\n/saldo — saldo rekening\n/hariini — ringkasan hari ini\n/aktivitas — aktivitas keuangan dan transaksi hari ini\n/mingguini — ringkasan minggu ini\n/saran — saran dari transaksi 7 hari terakhir\n/bulanini — laporan bulanan\n/budget — penggunaan anggaran\n/target — target tabungan\n/transaksi — transaksi terbaru\n/cari kata kunci — cari transaksi\n/catat — panduan mencatat transaksi\n/dana — lihat dana yang dikelola\n/dana_baru — buat dana baru dengan bahasa alami\n/alokasi — lihat alokasi dana\n/jadwal_dana — lihat pembayaran mendatang\n/riwayat_dana — lihat riwayat penggunaan\n/sisa_dana — lihat saldo dana yang tersisa\n/batal — batalkan input\n/hubungkan KODE — tautkan akun\n/pengaturan — konfigurasi bot");
     return;
   }
   if (/^\/tutorial\b/i.test(text)) {
@@ -314,6 +315,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       "/favoritewisdom — lihat kata bijak favorit",
       "/saldo — saldo rekening",
       "/hariini, /mingguini, /bulanini — ringkasan keuangan",
+      "/saran — saran berdasarkan transaksi tujuh hari terakhir",
       "/aktivitas — aktivitas keuangan dan daftar transaksi hari ini",
       "/budget — penggunaan anggaran",
       "/target — target tabungan",
@@ -362,6 +364,12 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
     return;
   }
   const userId = connection.user_id;
+
+  if (command === "/saran") {
+    const advice = await loadWeeklyFinancialAdvice(admin, userId);
+    await reply(chatId, formatWeeklyFinancialAdvice(advice));
+    return;
+  }
 
   const isFundCommand = command === "/dana_baru";
   const isNaturalFundText = !command && /\bmenerima\b/i.test(text) && /\b(?:alokasi|pengelolaan dana|titipan)\b/i.test(text);
