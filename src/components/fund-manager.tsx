@@ -392,24 +392,6 @@ export function FundManager() {
   const expenseCategories = payload.categories.filter((category) => category.type === "expense");
   const totalAllocation = (Number(allocationAmount) || 0) * (Number(installmentCount) || 1);
   const allocationRemaining = selectedTotals?.unallocated ?? 0;
-  const fundFilterControls = <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-    <input aria-label="Filter sumber dana" value={filters.source} onChange={(event) => setFilters({ ...filters, source: event.target.value })} placeholder="Sumber dana" className={fieldClass}/>
-    <input aria-label="Filter penerima dana" value={filters.recipient} onChange={(event) => setFilters({ ...filters, recipient: event.target.value })} placeholder="Penerima/alokasi" className={fieldClass}/>
-    <div className="grid grid-cols-2 gap-2">
-      <select aria-label="Filter status dana" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className={fieldClass}><option value="">Semua status</option>{["active", "completed", "cancelled"].map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select>
-      <select aria-label="Filter jenis dana" value={filters.fundType} onChange={(event) => setFilters({ ...filters, fundType: event.target.value })} className={fieldClass}><option value="">Semua jenis</option>{Object.entries(fundTypeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
-      <input aria-label="Diterima mulai tanggal" type="date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} className={fieldClass}/>
-      <input aria-label="Diterima sampai tanggal" type="date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} className={fieldClass}/>
-    </div>
-    <select aria-label="Filter kategori alokasi" value={filters.categoryId} onChange={(event) => setFilters({ ...filters, categoryId: event.target.value })} className={fieldClass}><option value="">Semua kategori</option>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
-    <button onClick={() => setFilters({ source: "", status: "", fundType: "", from: "", to: "", recipient: "", categoryId: "" })} className="w-full rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-white/5">Hapus filter</button>
-  </div>;
-  const fundCards = filteredFunds.length ? filteredFunds.map((fund) => <button key={fund.id} onClick={() => setSelectedId(fund.id)} className={`w-full rounded-xl border p-4 text-left transition ${selectedFund?.id === fund.id ? "border-emerald-400/40 bg-emerald-400/[0.06]" : "border-[var(--border)] bg-[var(--surface)] hover:border-white/20"}`}>
-    <div className="flex justify-between gap-3"><span className="truncate text-sm font-medium text-slate-100">{fund.name}</span><StatusBadge status={fund.status}/></div>
-    <p className="mt-2 text-xs text-slate-500">{fund.source} · {fundTypeLabels[fund.fund_type] ?? "Lainnya"}</p>
-    <p className="mt-1 font-semibold">{formatIDR(fund.amount_received)}</p>
-    <p className="mt-1 text-[11px] text-slate-500">Diterima {fund.received_at} · {fund.account?.name ?? "Rekening tidak aktif"}</p>
-  </button>) : <div className="rounded-xl border border-dashed border-white/10 px-5 py-10 text-center"><HandCoins className="mx-auto text-slate-600" size={24}/><p className="mt-3 text-sm text-slate-300">{payload.funds.length ? "Tidak ada dana yang cocok" : "Belum ada dana"}</p><p className="mt-1 text-xs text-slate-500">{payload.funds.length ? "Ubah atau hapus filter untuk melihat riwayat lain." : "Catat dana masuk untuk mulai mengatur alokasi."}</p></div>;
 
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -421,7 +403,6 @@ export function FundManager() {
         <button onClick={() => setCreateOpen(!createOpen)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={16}/> Dana baru</button>
       </div>
     </header>
-    {payload.funds.length > 0 && <label className="block text-sm text-slate-300 xl:hidden">Dana yang dibuka<select aria-label="Pilih dana" value={selectedFund?.id ?? ""} onChange={(event) => setSelectedId(event.target.value)} className={fieldClass}>{payload.funds.map((fund) => <option key={fund.id} value={fund.id}>{fund.name} · {formatIDR(fund.amount_received)}</option>)}</select></label>}
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
 
     {createOpen && <form onSubmit={submitCreate} className="grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 md:grid-cols-2 xl:grid-cols-3">
@@ -429,14 +410,14 @@ export function FundManager() {
       <label className="text-sm text-slate-300">Sumber/pemberi<input required name="source" maxLength={100} className={fieldClass} placeholder="Ibu, kantor, proyek"/></label>
       <label className="text-sm text-slate-300">Nominal diterima (IDR)<input required name="amount_received" type="number" min="1" step="1" className={fieldClass}/></label>
       <label className="text-sm text-slate-300">Tanggal diterima<input required name="received_at" type="date" defaultValue={getJakartaDate()} className={fieldClass}/></label>
-      <label className="text-sm text-slate-300">Rekening referensi penerimaan<select required name="account_id" className={fieldClass} defaultValue=""><option value="" disabled>Pilih rekening</option>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select><span className="mt-1 block text-xs text-slate-500">Dana tetap dikelola di dompet terpisah; rekening ini hanya memengaruhi saldo jika pendapatan pribadi diaktifkan.</span></label>
+      <label className="text-sm text-slate-300">Rekening penerima<select required name="account_id" className={fieldClass} defaultValue=""><option value="" disabled>Pilih rekening</option>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
       <label className="text-sm text-slate-300">Jenis dana<select name="fund_type" defaultValue="family_trust" className={fieldClass}>{Object.entries(fundTypeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label className="text-sm text-slate-300 md:col-span-2">Tujuan penggunaan<input required name="purpose" maxLength={1000} className={fieldClass} placeholder="Transfer keluarga, tagihan, operasional"/></label>
       <label className="text-sm text-slate-300">Catatan<input name="notes" maxLength={2000} className={fieldClass}/></label>
-      <label className="text-sm text-slate-300">Bukti penerimaan (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2 file:py-1`}/><span className="mt-1 block text-xs text-slate-500">Gambar besar otomatis dikompres sebelum disimpan (maksimal 4 MB).</span></label>
+      <label className="text-sm text-slate-300">Bukti penerimaan (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={`${fieldClass} file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2 file:py-1`}/></label>
       <div className="flex flex-col gap-2 rounded-lg border border-white/10 p-3 md:col-span-2 xl:col-span-3">
         <label className="flex items-center gap-2 text-sm text-slate-200"><input type="checkbox" checked={incomeEnabled} onChange={(event) => setIncomeEnabled(event.target.checked)} className="accent-emerald-400"/>Hitung dana ini sebagai pendapatan pribadi</label>
-        <p className="text-xs text-slate-500">{incomeEnabled ? "Penerimaan ini dicatat sebagai pendapatan pribadi dan menambah saldo rekening yang dipilih." : "Penerimaan masuk ke dompet dana terkelola yang terpisah, tidak menambah saldo rekening atau laporan pribadi."}</p>
+        <p className="text-xs text-slate-500">Jika tidak dicentang, penerimaan hanya menambah saldo rekening dan tidak masuk laporan pendapatan.</p>
         {incomeEnabled && <label className="max-w-sm text-sm text-slate-300">Kategori pemasukan<select name="income_category_id" required className={fieldClass} defaultValue=""><option value="" disabled>Pilih kategori</option>{incomeCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>}
       </div>
       <div className="flex justify-end gap-3 md:col-span-2 xl:col-span-3"><button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-2 text-sm text-slate-400">Batal</button><button disabled={busy || !payload.accounts.length} className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50">{busy ? "Menyimpan…" : "Simpan dana"}</button></div>
@@ -444,18 +425,30 @@ export function FundManager() {
     </form>}
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {[{ label: "Total diterima", amount: totals.received, icon: Banknote }, { label: "Total dialokasikan", amount: totals.allocated, icon: HandCoins }, { label: "Sudah digunakan", amount: totals.used, icon: CheckCircle2 }, { label: "Saldo dompet dana", amount: totals.remaining, icon: Wallet }].map(({ label, amount, icon: Icon }) => <article key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div className="flex items-center justify-between text-slate-400"><span className="text-xs">{label}</span><Icon size={16} className="text-emerald-300"/></div><p className="mt-3 text-xl font-semibold">{formatIDR(amount)}</p>{label === "Saldo dompet dana" && <p className="mt-1 text-[11px] text-slate-500">Terpisah dari saldo rekening pribadi</p>}</article>)}
+      {[{ label: "Total diterima", amount: totals.received, icon: Banknote }, { label: "Total dialokasikan", amount: totals.allocated, icon: HandCoins }, { label: "Sudah digunakan", amount: totals.used, icon: CheckCircle2 }, { label: "Sisa dana", amount: totals.remaining, icon: Wallet }].map(({ label, amount, icon: Icon }) => <article key={label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div className="flex items-center justify-between text-slate-400"><span className="text-xs">{label}</span><Icon size={16} className="text-emerald-300"/></div><p className="mt-3 text-xl font-semibold">{formatIDR(amount)}</p></article>)}
     </section>
 
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
-      <details className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 xl:hidden">
-        <summary className="cursor-pointer text-sm font-medium text-slate-200">Riwayat dana dan filter · {filteredFunds.length}</summary>
-        <div className="mt-3 space-y-3">{fundFilterControls}{fundCards}</div>
-      </details>
-      <aside className="hidden space-y-3 xl:block">
+      <aside className="space-y-3">
         <h2 className="text-sm font-medium text-slate-300">Riwayat dana</h2>
-        {fundFilterControls}
-        {fundCards}
+        <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+          <input aria-label="Filter sumber dana" value={filters.source} onChange={(event) => setFilters({ ...filters, source: event.target.value })} placeholder="Sumber dana" className={fieldClass}/>
+          <input aria-label="Filter penerima dana" value={filters.recipient} onChange={(event) => setFilters({ ...filters, recipient: event.target.value })} placeholder="Penerima/alokasi" className={fieldClass}/>
+          <div className="grid grid-cols-2 gap-2">
+            <select aria-label="Filter status dana" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className={fieldClass}><option value="">Semua status</option>{["active", "completed", "cancelled"].map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select>
+            <select aria-label="Filter jenis dana" value={filters.fundType} onChange={(event) => setFilters({ ...filters, fundType: event.target.value })} className={fieldClass}><option value="">Semua jenis</option>{Object.entries(fundTypeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+            <input aria-label="Diterima mulai tanggal" type="date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} className={fieldClass}/>
+            <input aria-label="Diterima sampai tanggal" type="date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} className={fieldClass}/>
+          </div>
+          <select aria-label="Filter kategori alokasi" value={filters.categoryId} onChange={(event) => setFilters({ ...filters, categoryId: event.target.value })} className={fieldClass}><option value="">Semua kategori</option>{payload.categories.filter((category) => category.type === "expense").map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>
+          <button onClick={() => setFilters({ source: "", status: "", fundType: "", from: "", to: "", recipient: "", categoryId: "" })} className="w-full rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-white/5">Hapus filter</button>
+        </div>
+        {filteredFunds.length ? filteredFunds.map((fund) => <button key={fund.id} onClick={() => setSelectedId(fund.id)} className={`w-full rounded-xl border p-4 text-left transition ${selectedFund?.id === fund.id ? "border-emerald-400/40 bg-emerald-400/[0.06]" : "border-[var(--border)] bg-[var(--surface)] hover:border-white/20"}`}>
+          <div className="flex justify-between gap-3"><span className="truncate text-sm font-medium text-slate-100">{fund.name}</span><StatusBadge status={fund.status}/></div>
+          <p className="mt-2 text-xs text-slate-500">{fund.source} · {fundTypeLabels[fund.fund_type] ?? "Lainnya"}</p>
+          <p className="mt-1 font-semibold">{formatIDR(fund.amount_received)}</p>
+          <p className="mt-1 text-[11px] text-slate-500">Diterima {fund.received_at} · {fund.account?.name ?? "Rekening tidak aktif"}</p>
+        </button>) : <div className="rounded-xl border border-dashed border-white/10 px-5 py-10 text-center"><HandCoins className="mx-auto text-slate-600" size={24}/><p className="mt-3 text-sm text-slate-300">{payload.funds.length ? "Tidak ada dana yang cocok" : "Belum ada dana"}</p><p className="mt-1 text-xs text-slate-500">{payload.funds.length ? "Ubah atau hapus filter untuk melihat riwayat lain." : "Catat dana masuk untuk mulai mengatur alokasi."}</p></div>}
       </aside>
 
       {selectedFund && selectedTotals ? <section className="min-w-0 space-y-5">
@@ -495,9 +488,9 @@ export function FundManager() {
         {returnOpen && <form onSubmit={submitReturn} className="grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:grid-cols-2">
           <div className="sm:col-span-2"><h3 className="font-medium">Kembalikan dana kepada {selectedFund.source}</h3><p className="mt-1 text-xs text-slate-500">Hanya sisa yang belum digunakan dan tidak terikat pada jadwal yang dapat dikembalikan.</p></div>
           <label className="text-sm text-slate-300">Nominal pengembalian<input required name="amount" type="number" min="1" max={selectedTotals.unallocated} step="1" className={fieldClass}/></label>
-          <label className="text-sm text-slate-300">Rekening referensi pengembalian<select required name="account_id" defaultValue={selectedFund.account_id} className={fieldClass}>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select><span className="mt-1 block text-xs text-slate-500">Pengembalian memperbarui dompet dana, bukan saldo rekening pribadi.</span></label>
+          <label className="text-sm text-slate-300">Rekening sumber<select required name="account_id" defaultValue={selectedFund.account_id} className={fieldClass}>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
           <label className="text-sm text-slate-300">Tanggal pengembalian<input required name="returned_at" type="datetime-local" defaultValue={localDateTimeValue()} className={fieldClass}/></label>
-          <label className="text-sm text-slate-300">Bukti pengembalian (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/><span className="mt-1 block text-xs text-slate-500">Gambar besar otomatis dikompres sebelum disimpan (maksimal 4 MB).</span></label>
+          <label className="text-sm text-slate-300">Bukti pengembalian (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/></label>
           <label className="text-sm text-slate-300 sm:col-span-2">Catatan<input name="notes" maxLength={2000} className={fieldClass}/></label>
           <div className="flex justify-end gap-3 sm:col-span-2"><button type="button" onClick={() => setReturnOpen(false)} className="px-3 py-2 text-sm text-slate-400">Batal</button><button disabled={busy} className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50">Konfirmasi pengembalian</button></div>
         </form>}
@@ -535,12 +528,12 @@ export function FundManager() {
 
     {paymentSchedule && selectedFund && <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPaymentSchedule(null); }}>
       <form onSubmit={submitPayment} className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl border border-[var(--border)] bg-[#0c1117] p-5">
-        <div><h3 className="text-lg font-semibold">Konfirmasi pembayaran</h3><p className="mt-1 text-xs text-slate-500">Pembayaran mengurangi saldo dompet dana terpisah, bukan saldo rekening pribadi atau pengeluaran pribadi.</p></div>
+        <div><h3 className="text-lg font-semibold">Konfirmasi pembayaran</h3><p className="mt-1 text-xs text-slate-500">Pembayaran tercatat sebagai transaksi pengeluaran pada rekening sumber.</p></div>
         <label className="block text-sm text-slate-300">Nominal aktual<input required name="amount" type="number" min="1" max={paymentSchedule.scheduled_amount} step="1" defaultValue={schedulePaymentAmount(selectedFund, paymentSchedule)} className={fieldClass}/></label>
-        <label className="block text-sm text-slate-300">Rekening referensi pembayaran<select required name="account_id" defaultValue={selectedFund.account_id} className={fieldClass}>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select><span className="mt-1 block text-xs text-slate-500">Hanya referensi; saldo rekening pribadi tidak berubah.</span></label>
+        <label className="block text-sm text-slate-300">Rekening sumber<select required name="account_id" defaultValue={selectedFund.account_id} className={fieldClass}>{payload.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
         <label className="block text-sm text-slate-300">Tanggal pembayaran<input required name="paid_at" type="datetime-local" defaultValue={localDateTimeValue()} className={fieldClass}/></label>
         <label className="block text-sm text-slate-300">Metode pembayaran<input name="payment_method" maxLength={60} className={fieldClass} placeholder="Transfer, tunai"/></label>
-        <label className="block text-sm text-slate-300">Bukti transaksi (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/><span className="mt-1 block text-xs text-slate-500">Gambar besar otomatis dikompres sebelum disimpan (maksimal 4 MB).</span></label>
+        <label className="block text-sm text-slate-300">Bukti transaksi (opsional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp" className={fieldClass}/></label>
         <label className="block text-sm text-slate-300">Catatan<input name="notes" maxLength={2000} className={fieldClass}/></label>
         <div className="flex justify-end gap-3"><button type="button" onClick={() => setPaymentSchedule(null)} className="px-3 py-2 text-sm text-slate-400">Batal</button><button disabled={busy} className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#07120f] disabled:opacity-50">{busy ? "Menyimpan…" : "Konfirmasi dan catat"}</button></div>
       </form>

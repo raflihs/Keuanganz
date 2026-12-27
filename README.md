@@ -87,8 +87,7 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 
 1. Impor repositori ke Vercel dan atur variabel yang tercantum di `.env.example` (jangan pernah mengekspos kunci service-role atau rahasia bot ke browser).
 2. Terapkan migration ke proyek Supabase produksi dan tambahkan URL callback autentikasi produksi.
-3. Untuk Finora Admin Dashboard, terapkan `supabase/migrations/202612250001_admin_monitoring.sql`, lalu atur `FINORA_ADMIN_USER_IDS` dengan daftar UUID Supabase Auth yang boleh membuka `/admin`. Variabel ini opsional untuk bootstrap server-side; role permanen tetap dikelola melalui tabel `public.admin_roles`. Gunakan role `super_admin`, `admin`, atau `viewer` sesuai prinsip least privilege.
-4. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC, pengingat/tagihan/ringkasan malam pukul 13.00 UTC, pembuatan konten pukul 17.00 UTC (00.00 WIB), snapshot admin pukul 18.00 UTC, dan pemeriksaan jadwal notifikasi (satu per jam UTC). Setiap Cron hanya berjalan sekali sehari atau berulang sesuai jadwal agar kompatibel dengan paket Vercel Hobby. Ringkasan harian dikirim untuk pengguna yang mengaktifkan preferensinya di Pengaturan → Notifikasi.
+3. Atur `CRON_SECRET` di Vercel, lalu deploy ulang. `vercel.json` menjadwalkan transaksi berulang setiap hari pukul 01.00 UTC, pengingat/tagihan/ringkasan malam pukul 13.00 UTC, pembuatan konten pukul 17.00 UTC (00.00 WIB), dan 24 pemeriksaan jadwal notifikasi (satu per jam UTC). Setiap Cron hanya berjalan sekali sehari agar kompatibel dengan paket Vercel Hobby. Ringkasan harian dikirim untuk pengguna yang mengaktifkan preferensinya di Pengaturan → Notifikasi.
 4. Daftarkan atau perbarui webhook Telegram agar menggunakan URL deployment dan rahasia yang telah diatur.
 5. Aktifkan Supabase Realtime untuk `transactions` (migration menambahkannya ke `supabase_realtime`).
 
@@ -100,12 +99,6 @@ Jika bot membalas command seperti `/wisdom` dengan pesan bahwa nominal transaksi
 - `npm run build` membuat build produksi.
 
 ## Fitur website
-
-### Penggunaan di ponsel
-
-- Finora dapat dipasang sebagai Progressive Web App (PWA) dari browser ponsel. Setelah masuk, gunakan tombol **Pasang aplikasi**; di iPhone/iPad, ikuti petunjuk Safari untuk membagikan halaman lalu memilih **Tambahkan ke Layar Utama**.
-- Navigasi bawah menyediakan akses cepat ke Beranda, Transaksi, Dana, dan Laporan. Menu hamburger tetap menyediakan seluruh halaman lainnya.
-- Tampilan menyesuaikan area aman layar/notch dan ukuran sentuh. PWA memerlukan koneksi internet; data keuangan tidak disalin ke cache offline perangkat.
 
 ### Akun dan dasbor
 
