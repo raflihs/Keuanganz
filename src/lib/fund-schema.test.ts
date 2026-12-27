@@ -20,7 +20,16 @@ describe("fund allocation schedules", () => {
       .toThrow("Tanggal selesai terlalu awal");
   });
 
-  it("requires one installment for a one-time allocation", () => {
+  it("accepts a single payment and rejects multiple installments for a one-time allocation", () => {
+    const validSinglePayment = fundAllocationSchema.safeParse({
+      name: "Bayar listrik",
+      installment_amount: 150000,
+      frequency: "once",
+      installment_count: 1,
+      start_date: "2026-12-20",
+    });
+    expect(validSinglePayment.success).toBe(true);
+
     expect(fundAllocationSchema.safeParse({
       name: "Bayar listrik",
       installment_amount: 150000,

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatMissingTransactionChoices, getTelegramCommand, hashLinkCode, isTelegramGroupCommandAllowed, parseNaturalTransaction, sendTelegramMessage } from "@/lib/telegram";
+import { formatMissingTransactionChoices, getTelegramCommand, hashLinkCode, isTelegramGroupCommandAllowed, sendTelegramMessage } from "@/lib/telegram";
+import { parseNaturalTransaction } from "@/lib/natural-transaction";
 import { calculateAccountBalance, getPeriodRange } from "@/lib/finance";
 import { formatDailyReportTransactions, type DailyReportTransaction } from "@/lib/telegram-report";
 import { transactionSchema } from "@/lib/schemas";

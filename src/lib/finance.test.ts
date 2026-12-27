@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateAccountBalance, calculateSavingRate, getPeriodRange, getSixMonthStart } from "@/lib/finance";
-import { formatMissingTransactionChoices, parseNaturalTransaction } from "@/lib/telegram";
+import { formatMissingTransactionChoices } from "@/lib/telegram";
+import { parseNaturalTransaction } from "@/lib/natural-transaction";
 
 describe("financial calculations", () => {
   it("uses the Asia/Jakarta calendar day for period boundaries", () => {
@@ -55,6 +56,24 @@ describe("Telegram transaction parser", () => {
       expect(result.data.account_id).toBe("cash-id");
       expect(result.data.category_id).toBe("food-id");
     }
+  });
+
+  it("parses quick-entry scripts with abbreviated Rupiah and bank account names", () => {
+    const result = parseNaturalTransaction(
+      "pengeluaran 12rb beli makan seabank",
+      [{ id: "seabank-id", name: "SeaBank" }],
+      [{ id: "food-id", name: "Makanan", type: "expense" }],
+    );
+
+    expect(result).toMatchObject({
+      data: {
+        type: "expense",
+        amount: 12_000,
+        account_id: "seabank-id",
+        category_id: "food-id",
+        description: "beli makan",
+      },
+    });
   });
 
   describe("Telegram transaction detail prompts", () => {

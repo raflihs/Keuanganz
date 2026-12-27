@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { transactionSchema, type TransactionInput } from "@/lib/schemas";
 import { formatIDR } from "@/lib/finance";
+import { parseNaturalTransaction } from "@/lib/natural-transaction";
 
 type Account = { id: string; name: string };
 type Category = { id: string; name: string; type: string };
@@ -29,6 +30,8 @@ export function TransactionManager() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showDeleted, setShowDeleted] = useState(false);
   const [query, setQuery] = useState("");
+  const [quickEntryText, setQuickEntryText] = useState("");
+  const [quickEntryError, setQuickEntryError] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
@@ -198,6 +201,25 @@ export function TransactionManager() {
     setOpen(true);
   }
 
+  function startQuickEntry() {
+    const parsed = parseNaturalTransaction(quickEntryText, payload.accounts, payload.categories);
+    if (!("data" in parsed)) {
+      setQuickEntryError(parsed.error);
+      return;
+    }
+
+    setQuickEntryError("");
+    setEditingId(null);
+    setTagsInput("");
+    setReceiptFile(null);
+    setEditingReceiptUrl(null);
+    form.reset({
+      ...parsed.data,
+      account_id: parsed.data.account_id ?? "",
+    });
+    setOpen(true);
+  }
+
   const totalPages = Math.max(1, Math.ceil(payload.count / payload.pageSize));
   const categories = payload.categories.filter((category) => category.type === currentType);
 
@@ -206,6 +228,15 @@ export function TransactionManager() {
       <div><p className="mb-1 text-sm text-slate-500">Ringkasan / Transaksi</p><h1 className="text-2xl font-semibold">Transaksi</h1><p className="mt-1 text-sm text-slate-400">Catat dan tinjau aktivitas keuangan Anda.</p></div>
       <div className="flex flex-wrap gap-2"><button onClick={() => { setShowDeleted(!showDeleted); setPage(1); }} className="rounded-lg border border-white/10 px-3 py-2.5 text-sm text-slate-300 hover:bg-white/5">{showDeleted ? "Kembali ke transaksi" : "Lihat yang dihapus"}</button>{!showDeleted && <button onClick={() => { setEditingId(null); setTagsInput(""); setReceiptFile(null); setEditingReceiptUrl(null); form.reset({ type: "expense", amount: 0, account_id: payload.accounts[0]?.id ?? "", category_id: null, transfer_account_id: null, occurred_at: new Date().toISOString(), description: "", payment_method: "", notes: "" }); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] hover:bg-emerald-300"><Plus size={17}/> Tambah transaksi</button>}</div>
     </div>
+    {!showDeleted && <section className="rounded-xl border border-emerald-400/15 bg-[var(--surface)] p-4 sm:p-5">
+      <h2 className="text-sm font-medium text-slate-200">Pencatatan cepat dengan teks</h2>
+      <p className="mt-1 text-xs text-slate-500">Tulis seperti di Telegram. Periksa detailnya sebelum menyimpan.</p>
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <input aria-label="Teks transaksi cepat" value={quickEntryText} onChange={(event) => { setQuickEntryText(event.target.value); setQuickEntryError(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); startQuickEntry(); } }} placeholder="Contoh: pengeluaran 12rb beli makan SeaBank" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0a0f14] px-3 py-2.5 text-sm text-slate-200 outline-none focus:border-emerald-400/50"/>
+        <button type="button" onClick={startQuickEntry} disabled={!quickEntryText.trim()} className="rounded-lg bg-emerald-400 px-4 py-2.5 text-sm font-semibold text-[#07120f] disabled:opacity-50">Isi detail transaksi</button>
+      </div>
+      {quickEntryError && <p role="alert" className="mt-2 text-xs text-rose-300">{quickEntryError}</p>}
+    </section>}
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-sm text-rose-300">{error}</p>}
     <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:flex-wrap">
       <label className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16}/><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Cari keterangan…" className="w-full rounded-lg border border-white/10 bg-[#0a0f14] py-2.5 pl-9 pr-3 text-sm outline-none focus:border-emerald-400/40"/></label>

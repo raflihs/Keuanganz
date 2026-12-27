@@ -188,7 +188,7 @@ export function FundManager() {
     const body = {
       ...values,
       installment_amount: Number(values.installment_amount),
-      installment_count: Number(values.installment_count),
+      installment_count: frequency === "once" ? 1 : Number(values.installment_count),
       custom_interval_days: values.custom_interval_days ? Number(values.custom_interval_days) : null,
       category_id: values.category_id || null,
       recipient: values.recipient || null,
@@ -199,7 +199,12 @@ export function FundManager() {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Alokasi tidak dapat disimpan.");
+      if (!response.ok) {
+        const validationMessage = Object.values(result.details?.fieldErrors ?? {})
+          .flat()
+          .find((detail): detail is string => typeof detail === "string");
+        throw new Error(validationMessage ?? result.error ?? "Alokasi tidak dapat disimpan.");
+      }
       setAllocationOpen(false); setAllocationAmount(""); setInstallmentCount("1"); setFrequency("once");
       await refresh();
     } catch (reason) {
