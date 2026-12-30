@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Download, FileSpreadsheet, FileText } from "lucide-react";
-import { formatIDR } from "@/lib/finance";
+import { formatIDR, getPeriodRange } from "@/lib/finance";
 
 type Report = {
   from: string; to: string; income: number; expense: number; net: number; savingRate: number | null;
@@ -15,24 +15,49 @@ type Report = {
 const colors = ["#31d6a0", "#60a5fa", "#fbbf24", "#fb7185", "#a78bfa", "#22d3ee", "#f97316", "#94a3b8"];
 const labelType = (type: string) => type === "income" ? "Pemasukan" : type === "expense" ? "Pengeluaran" : "Transfer";
 
-function initialDates(period: string) {
+function initialDates(period: string, paydayDay = 1) {
+  if (period === "month" || period === "last_month") {
+    const { start, end } = getPeriodRange(period, new Date(), paydayDay);
+    const dateInJakarta = (value: string) => new Date(new Date(value).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return { from: dateInJakarta(start), to: dateInJakarta(end) };
+  }
   const now = new Date();
   const from = new Date(now);
   if (period === "week") from.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-  if (period === "month") from.setDate(1);
   if (period === "year") from.setMonth(0, 1);
-  if (period === "last_month") { from.setDate(1); from.setMonth(from.getMonth() - 1); }
-  const to = period === "last_month" ? new Date(now.getFullYear(), now.getMonth(), 0) : now;
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+  return { from: from.toISOString().slice(0, 10), to: now.toISOString().slice(0, 10) };
 }
 
 export function ReportsManager() {
-  const [range, setRange] = useState(initialDates("month"));
-  const [appliedRange, setAppliedRange] = useState(initialDates("month"));
+  const [paydayDay, setPaydayDay] = useState(1);
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [appliedRange, setAppliedRange] = useState({ from: "", to: "" });
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
+    fetch("/api/settings").then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Pengaturan tanggal gajian tidak dapat dimuat.");
+      const day = Number(result.profile?.payday_day ?? 1);
+      if (!active) return;
+      setPaydayDay(day);
+      const initial = initialDates("month", day);
+      setRange(initial);
+      setAppliedRange(initial);
+    }).catch((reason: unknown) => {
+      if (!active) return;
+      setError(reason instanceof Error ? reason.message : "Pengaturan tanggal gajian tidak dapat dimuat.");
+      const initial = initialDates("month");
+      setRange(initial);
+      setAppliedRange(initial);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!appliedRange.from || !appliedRange.to) return;
     let active = true;
     fetch(`/api/reports?from=${appliedRange.from}&to=${appliedRange.to}`).then(async (response) => {
       const data = await response.json();
@@ -43,7 +68,7 @@ export function ReportsManager() {
   }, [appliedRange.from, appliedRange.to]);
 
   function choosePeriod(period: string) {
-    const next = initialDates(period);
+    const next = initialDates(period, paydayDay);
     setRange(next);
     setAppliedRange(next);
   }
@@ -110,7 +135,7 @@ export function ReportsManager() {
   return <div className="space-y-6">
     <div><p className="mb-1 text-sm text-slate-500">Analisis / Laporan</p><h1 className="text-2xl font-semibold">Laporan dan analisis</h1><p className="mt-1 text-sm text-slate-400">Pahami tren keuangan untuk mengambil keputusan yang tepat.</p></div>
     <section className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="flex flex-wrap gap-2">{[["today", "Hari ini"], ["week", "Minggu ini"], ["month", "Bulan ini"], ["last_month", "Bulan lalu"], ["year", "Tahun ini"]].map(([value, label]) => <button key={value} onClick={() => choosePeriod(value)} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 transition hover:border-emerald-400/30 hover:text-emerald-200">{label}</button>)}</div>
+      <div className="flex flex-wrap gap-2">{[["today", "Hari ini"], ["week", "Minggu ini"], ["month", "Siklus gajian ini"], ["last_month", "Siklus gajian lalu"], ["year", "Tahun ini"]].map(([value, label]) => <button key={value} onClick={() => choosePeriod(value)} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 transition hover:border-emerald-400/30 hover:text-emerald-200">{label}</button>)}</div>
       <div className="flex flex-wrap items-end gap-2"><label className="text-[11px] text-slate-500">Dari<input type="date" value={range.from} onChange={(event) => setRange({ ...range, from: event.target.value })} className="mt-1 block rounded-md border border-white/10 bg-[#0a0f14] px-2 py-1.5 text-xs text-slate-300"/></label><label className="text-[11px] text-slate-500">Sampai<input type="date" value={range.to} onChange={(event) => setRange({ ...range, to: event.target.value })} className="mt-1 block rounded-md border border-white/10 bg-[#0a0f14] px-2 py-1.5 text-xs text-slate-300"/></label><button onClick={() => setAppliedRange(range)} className="rounded-lg bg-white/[0.07] px-3 py-2 text-xs text-slate-200 hover:bg-white/10">Terapkan</button></div>
     </section>
     {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 p-3 text-sm text-rose-300">{error}</p>}
@@ -121,7 +146,7 @@ export function ReportsManager() {
         <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h2 className="font-medium">Pengeluaran per kategori</h2><p className="mt-1 text-xs text-slate-500">Rincian pengeluaran pada periode yang dipilih</p><div className="mt-5 h-64">{report.categories.filter((item) => item.type === "expense").length ? <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={report.categories.filter((item) => item.type === "expense")} dataKey="amount" nameKey="name" innerRadius={55} outerRadius={90} paddingAngle={3}>{report.categories.filter((item) => item.type === "expense").map((item, index) => <Cell key={item.name} fill={colors[index % colors.length]}/>)}</Pie><Tooltip formatter={(value) => formatIDR(Number(value))} contentStyle={{ background: "#111820", border: "1px solid rgba(148,163,184,.16)", borderRadius: 12 }}/><Legend/></PieChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm text-slate-500">Tidak ada pengeluaran pada periode ini.</div>}</div></article>
         <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h2 className="font-medium">Pemasukan per kategori</h2><p className="mt-1 text-xs text-slate-500">Rincian pemasukan pada periode yang dipilih</p><div className="mt-5 h-64">{report.categories.filter((item) => item.type === "income").length ? <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={report.categories.filter((item) => item.type === "income")} dataKey="amount" nameKey="name" innerRadius={55} outerRadius={90} paddingAngle={3}>{report.categories.filter((item) => item.type === "income").map((item, index) => <Cell key={item.name} fill={colors[index % colors.length]}/>)}</Pie><Tooltip formatter={(value) => formatIDR(Number(value))} contentStyle={{ background: "#111820", border: "1px solid rgba(148,163,184,.16)", borderRadius: 12 }}/><Legend/></PieChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm text-slate-500">Tidak ada pemasukan pada periode ini.</div>}</div></article>
       </section>
-      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h2 className="font-medium">Perbandingan bulanan</h2><p className="mt-1 text-xs text-slate-500">Dibandingkan dengan bulan kalender sebelumnya</p><div className="mt-4 grid gap-4 sm:grid-cols-3">{[["Pemasukan", report.comparison.income], ["Pengeluaran", report.comparison.expense], ["Arus kas bersih", report.comparison.net]].map(([label, amount]) => <div key={String(label)} className="rounded-lg bg-white/[0.03] p-4"><p className="text-xs text-slate-500">{label}</p><p className={`mt-2 text-lg font-semibold ${label === "Pemasukan" ? "text-emerald-300" : label === "Pengeluaran" ? "text-rose-300" : Number(amount) >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{formatIDR(Number(amount))}</p></div>)}</div></section>
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"><h2 className="font-medium">Perbandingan bulanan</h2><p className="mt-1 text-xs text-slate-500">Dibandingkan dengan siklus gajian sebelumnya</p><div className="mt-4 grid gap-4 sm:grid-cols-3">{[["Pemasukan", report.comparison.income], ["Pengeluaran", report.comparison.expense], ["Arus kas bersih", report.comparison.net]].map(([label, amount]) => <div key={String(label)} className="rounded-lg bg-white/[0.03] p-4"><p className="text-xs text-slate-500">{label}</p><p className={`mt-2 text-lg font-semibold ${label === "Pemasukan" ? "text-emerald-300" : label === "Pengeluaran" ? "text-rose-300" : Number(amount) >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{formatIDR(Number(amount))}</p></div>)}</div></section>
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"><div><h2 className="font-medium">Ekspor laporan</h2><p className="mt-1 text-xs text-slate-500">Unduh laporan untuk rentang tanggal yang dipilih.</p></div><div className="flex flex-wrap gap-2"><button onClick={downloadCsv} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><Download size={14}/> CSV</button><button onClick={() => downloadExcel().catch((reason) => setError(reason.message))} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><FileSpreadsheet size={14}/> Excel</button><button onClick={() => downloadPdf().catch((reason) => setError(reason.message))} className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><FileText size={14}/> PDF</button></div></section>
     </>}
   </div>;

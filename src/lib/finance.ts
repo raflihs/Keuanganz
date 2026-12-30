@@ -1,17 +1,42 @@
 export type Period = "today" | "last7" | "week" | "month" | "last_month" | "year";
 
-export function getPeriodRange(period: Period, now = new Date()) {
+function getJakartaMonthDate(year: number, month: number, day: number) {
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(day, lastDay)) - 7 * 60 * 60 * 1000);
+}
+
+export function getPaydayPeriodRange(now = new Date(), paydayDay = 1) {
+  const jakarta = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  const year = jakarta.getUTCFullYear();
+  const month = jakarta.getUTCMonth();
+  const day = Math.max(1, Math.min(31, Math.trunc(paydayDay) || 1));
+  const paydayThisMonth = getJakartaMonthDate(year, month, day);
+  const startsThisMonth = now.getTime() >= paydayThisMonth.getTime();
+  const start = startsThisMonth
+    ? paydayThisMonth
+    : getJakartaMonthDate(year, month - 1, day);
+  const next = startsThisMonth
+    ? getJakartaMonthDate(year, month + 1, day)
+    : paydayThisMonth;
+  return {
+    start: start.toISOString(),
+    end: new Date(next.getTime() - 1).toISOString(),
+  };
+}
+
+export function getPeriodRange(period: Period, now = new Date(), paydayDay = 1) {
+  if (period === "month") return getPaydayPeriodRange(now, paydayDay);
+  if (period === "last_month") {
+    const current = getPaydayPeriodRange(now, paydayDay);
+    return getPaydayPeriodRange(new Date(new Date(current.start).getTime() - 1), paydayDay);
+  }
+
   const jakarta = new Date(now.getTime() + 7 * 60 * 60 * 1000);
   const start = new Date(Date.UTC(jakarta.getUTCFullYear(), jakarta.getUTCMonth(), jakarta.getUTCDate()));
   const end = new Date(start);
   if (period === "last7") start.setUTCDate(start.getUTCDate() - 6);
   else if (period === "week") start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
-  else if (period === "month") start.setUTCDate(1);
-  else if (period === "last_month") {
-    start.setUTCDate(1);
-    start.setUTCMonth(start.getUTCMonth() - 1);
-    end.setUTCDate(0);
-  } else if (period === "year") start.setUTCMonth(0, 1);
+  else if (period === "year") start.setUTCMonth(0, 1);
   const offset = 7 * 60 * 60 * 1000;
   return {
     start: new Date(start.getTime() - offset).toISOString(),

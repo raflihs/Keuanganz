@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Plus, Wallet } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { calculateSavingRate, formatIDR, getPeriodRange, getSixMonthStart } from "@/lib/finance";
+import { calculateSavingRate, formatIDR, getPeriodRange } from "@/lib/finance";
 import { CashflowChart } from "@/components/cashflow-chart";
 import { DashboardPeriodSelector } from "@/components/dashboard-period-selector";
 import { DailyFinancialWisdom } from "@/components/daily-financial-wisdom";
@@ -27,8 +27,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const selectedPeriodLabel = {
     today: "hari ini",
     week: "7 hari terakhir",
-    month: "bulan ini",
-    last_month: "bulan lalu",
+    month: "siklus gajian ini",
+    last_month: "siklus gajian lalu",
     year: "tahun ini",
   }[selectedPeriod];
   const supabase = await createClient();
@@ -46,40 +46,48 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (supabase) {
     const { data: { user } } = await supabase.auth.getUser();
     if (user) {
-      const { start, end } = getPeriodRange(selectedPeriod === "week" ? "last7" : selectedPeriod);
-      const chartStart = getSixMonthStart();
+      const { data: profile, error: profileError } = await supabase.from("profiles").select("payday_day").eq("user_id", user.id).maybeSingle();
+      const paydayDay = Number(profile?.payday_day ?? 1);
+      const { start, end } = getPeriodRange(selectedPeriod === "week" ? "last7" : selectedPeriod, new Date(), paydayDay);
+      const payCycles = [getPeriodRange("month", new Date(), paydayDay)];
+      while (payCycles.length < 6) {
+        const previousCycle = getPeriodRange("month", new Date(new Date(payCycles[payCycles.length - 1].start).getTime() - 1), paydayDay);
+        payCycles.push(previousCycle);
+      }
+      const chartStart = payCycles[payCycles.length - 1].start;
+      const chartEnd = payCycles[0].end;
       const currentDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
-      const monthStart = `${currentDay.slice(0, 7)}-01`;
-      const monthEnd = new Date(Number(currentDay.slice(0, 4)), Number(currentDay.slice(5, 7)), 0).toISOString().slice(0, 10);
+      const payCycle = getPeriodRange("month", new Date(), paydayDay);
       const [{ data: totals, error: totalsError }, { data: recentRows, error: recentError }, { data: yearRows, error: chartError }, { data: goals, error: goalsError }, { data: budgets, error: budgetsError }, { data: budgetExpenses, error: spendingError }] = await Promise.all([
         supabase.rpc("get_financial_totals", { p_start: start, p_end: end }),
         supabase.from("transactions").select("id,type,amount,description,occurred_at,category:categories(name),account:accounts!transactions_user_id_account_id_fkey(name)").eq("status", "active").eq("counts_toward_personal_totals", true).order("occurred_at", { ascending: false }).limit(6),
-        supabase.from("transactions").select("type,amount,occurred_at").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", chartStart).order("occurred_at"),
+        supabase.from("transactions").select("type,amount,occurred_at").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", chartStart).lte("occurred_at", chartEnd).order("occurred_at"),
         supabase.from("savings_goals").select("id,name,target_amount,current_amount,deadline"),
         supabase.from("budgets").select("id,name,amount,category_id,category:categories(name)").lte("period_start", currentDay).gte("period_end", currentDay),
-        supabase.from("transactions").select("amount,category_id,occurred_at").eq("type", "expense").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", `${monthStart}T00:00:00+07:00`).lte("occurred_at", `${monthEnd}T23:59:59.999+07:00`),
+        supabase.from("transactions").select("amount,category_id,occurred_at").eq("type", "expense").eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", payCycle.start).lte("occurred_at", payCycle.end),
       ]);
       const totalsRow = totals?.[0];
       income = Number(totalsRow?.total_income ?? 0);
       expense = Number(totalsRow?.total_expense ?? 0);
       balance = Number(totalsRow?.total_balance ?? 0);
       savings = Number(totalsRow?.total_savings ?? 0);
-      dataError = totalsError?.message ?? recentError?.message ?? chartError?.message ?? goalsError?.message ?? budgetsError?.message ?? spendingError?.message ?? null;
+      dataError = profileError?.message ?? totalsError?.message ?? recentError?.message ?? chartError?.message ?? goalsError?.message ?? budgetsError?.message ?? spendingError?.message ?? null;
       budgetItems = (budgets ?? []).map((budget) => ({
         ...budget,
         spent: (budgetExpenses ?? []).filter((row) => !budget.category_id || budget.category_id === row.category_id).reduce((sum, row) => sum + Number(row.amount), 0),
       })) as unknown as BudgetItem[];
       goalItems = (goals ?? []) as unknown as GoalItem[];
       transactions = (recentRows ?? []) as unknown as Transaction[];
-      chartData = Array.from({ length: 6 }, (_, index) => {
-        const month = new Date();
-        month.setMonth(month.getMonth() - (5 - index), 1);
+      chartData = [...payCycles].reverse().map((cycle) => {
+        const startTime = new Date(cycle.start).getTime();
+        const endTime = new Date(cycle.end).getTime();
         const monthRows = (yearRows ?? []).filter((row) => {
-          const date = new Date(new Date(row.occurred_at).getTime() + 7 * 60 * 60 * 1000);
-          return date.getUTCFullYear() === month.getFullYear() && date.getUTCMonth() === month.getMonth();
+          const time = new Date(row.occurred_at).getTime();
+          return time >= startTime && time <= endTime;
         });
+        const dateLabel = (value: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" }).format(new Date(value));
         return {
-          label: new Intl.DateTimeFormat("id-ID", { month: "short" }).format(month),
+          label: `${dateLabel(cycle.start)}–${dateLabel(cycle.end)}`,
           income: monthRows.filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0),
           expense: monthRows.filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0),
         };
@@ -133,7 +141,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       </section>
       <section className="grid gap-5 xl:grid-cols-2">
         <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-          <div className="mb-4 flex items-center justify-between"><div><h2 className="font-medium">Ringkasan anggaran</h2><p className="mt-1 text-xs text-slate-500">Pengeluaran bulan ini</p></div><Link href="/budget" className="text-xs text-emerald-300 hover:text-emerald-200">Kelola anggaran</Link></div>
+          <div className="mb-4 flex items-center justify-between"><div><h2 className="font-medium">Ringkasan anggaran</h2><p className="mt-1 text-xs text-slate-500">Pengeluaran sejak tanggal gajian</p></div><Link href="/budget" className="text-xs text-emerald-300 hover:text-emerald-200">Kelola anggaran</Link></div>
           {budgetItems.length ? <div className="space-y-4">{budgetItems.slice(0, 4).map((budget) => {
             const percent = budget.amount > 0 ? Math.min(budget.spent / budget.amount * 100, 100) : 0;
             return <div key={budget.id}><div className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-sm text-slate-300">{budget.name}</p><p className="mt-0.5 text-xs text-slate-500">{budget.category?.name ?? "Semua pengeluaran"}</p></div><p className="shrink-0 text-xs text-slate-400">{formatIDR(budget.spent)} <span className="text-slate-600">/ {formatIDR(budget.amount)}</span></p></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><div className={`h-full rounded-full ${percent >= 100 ? "bg-rose-400" : percent >= 80 ? "bg-amber-300" : "bg-emerald-400"}`} style={{ width: `${percent}%` }}/></div></div>;

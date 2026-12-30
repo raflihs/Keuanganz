@@ -488,7 +488,11 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
   if (["/hariini", "/aktivitas", "/mingguini", "/bulanini"].includes(command)) {
     const now = new Date();
     const period = command === "/hariini" || command === "/aktivitas" ? "today" : command === "/mingguini" ? "week" : "month";
-    const { start, end } = getPeriodRange(period, now);
+    const { data: profile, error: profileError } = period === "month"
+      ? await admin.from("profiles").select("payday_day").eq("user_id", userId).maybeSingle()
+      : { data: null, error: null };
+    if (profileError) throw new Error(`Payday preference lookup failed: ${profileError.message}`);
+    const { start, end } = getPeriodRange(period, now, Number(profile?.payday_day ?? 1));
     const [{ data: rows, error }, { data: accountRows, error: accountError }] = await Promise.all([
       admin.from("transactions").select("type,amount,description,occurred_at,category_id,account_id,transfer_account_id").eq("user_id", userId).eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", start).lte("occurred_at", end).order("occurred_at", { ascending: false }),
       admin.from("accounts").select("initial_balance").eq("user_id", userId).eq("is_active", true),
@@ -515,7 +519,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       const name = (row.category_id && categoryNames.get(row.category_id)) || "Lainnya";
       breakdown.set(name, (breakdown.get(name) ?? 0) + Number(row.amount));
     }
-    const title = command === "/aktivitas" ? "📝 AKTIVITAS KEUANGAN HARI INI" : command === "/hariini" ? "HARI INI" : command === "/mingguini" ? "MINGGU INI" : "BULAN INI";
+    const title = command === "/aktivitas" ? "📝 AKTIVITAS KEUANGAN HARI INI" : command === "/hariini" ? "HARI INI" : command === "/mingguini" ? "MINGGU INI" : "SIKLUS GAJIAN INI";
     let response = `${command === "/aktivitas" ? title : `LAPORAN KEUANGAN ${title}`}\n\nTotal Pemasukan: Rp${income.toLocaleString("id-ID")}\nTotal Pengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus Kas Bersih: Rp${(income - expense).toLocaleString("id-ID")}\nTotal Saldo: Rp${balance.toLocaleString("id-ID")}`;
     let dailyDetails: DailyReportTransaction[] = [];
     if (command === "/hariini" || command === "/aktivitas") {
@@ -542,7 +546,7 @@ async function handleMessage(admin: ReturnType<typeof createAdminClient>, messag
       if (biggest && expense > 0) response += `\n\nTerbesar: ${biggest[0]} — ${(biggest[1] / expense * 100).toFixed(1)}%`;
       await reply(chatId, response, [[
         { text: "Lihat transaksi", callback_data: "report:transactions" },
-        { text: "Bandingkan bulan lalu", callback_data: "report:previous" },
+        { text: "Bandingkan siklus sebelumnya", callback_data: "report:previous" },
       ], [{ text: "Buka dasbor", url: `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/` }]]);
     } else {
       await reply(chatId, response);
@@ -1001,12 +1005,14 @@ async function handleCallback(admin: ReturnType<typeof createAdminClient>, callb
   } else if (data === "report:transactions") {
     await handleMessage(admin, { message_id: 0, chat: { id: chatId, type: "private" }, from: { id: telegramUserId }, text: "/transaksi" });
   } else if (data === "report:previous") {
-    const { start, end } = getPeriodRange("last_month");
+    const { data: profile, error: profileError } = await admin.from("profiles").select("payday_day").eq("user_id", connection.user_id).maybeSingle();
+    if (profileError) throw new Error(`Payday preference lookup failed: ${profileError.message}`);
+    const { start, end } = getPeriodRange("last_month", new Date(), Number(profile?.payday_day ?? 1));
     const { data: rows, error: reportError } = await admin.from("transactions").select("type,amount").eq("user_id", connection.user_id).eq("status", "active").eq("counts_toward_personal_totals", true).gte("occurred_at", start).lte("occurred_at", end);
     if (reportError) throw new Error(`Previous month report failed: ${reportError.message}`);
     const income = (rows ?? []).filter((row) => row.type === "income").reduce((sum, row) => sum + Number(row.amount), 0);
     const expense = (rows ?? []).filter((row) => row.type === "expense").reduce((sum, row) => sum + Number(row.amount), 0);
-    await reply(chatId, `PERBANDINGAN BULAN LALU\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
+    await reply(chatId, `PERBANDINGAN SIKLUS GAJIAN SEBELUMNYA\nPemasukan: Rp${income.toLocaleString("id-ID")}\nPengeluaran: Rp${expense.toLocaleString("id-ID")}\nArus kas bersih: Rp${(income - expense).toLocaleString("id-ID")}`);
   }
 }
 

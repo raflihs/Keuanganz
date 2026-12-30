@@ -18,6 +18,24 @@ describe("financial calculations", () => {
     expect(range.end).toBe("2026-12-12T16:59:59.999Z");
   });
 
+  it("uses the configured payday through the day before the next payday", () => {
+    const range = getPeriodRange("month", new Date("2026-12-30T10:00:00+07:00"), 30);
+    expect(range.start).toBe("2026-12-29T17:00:00.000Z");
+    expect(range.end).toBe("2027-01-29T16:59:59.999Z");
+  });
+
+  it("keeps the previous payday cycle when the current payday has not arrived", () => {
+    const range = getPeriodRange("month", new Date("2026-12-29T10:00:00+07:00"), 30);
+    expect(range.start).toBe("2026-11-29T17:00:00.000Z");
+    expect(range.end).toBe("2026-12-29T16:59:59.999Z");
+  });
+
+  it("uses the last day of shorter months when the payday date does not exist", () => {
+    const range = getPeriodRange("month", new Date("2027-02-28T10:00:00+07:00"), 30);
+    expect(range.start).toBe("2027-02-27T17:00:00.000Z");
+    expect(range.end).toBe("2027-03-29T16:59:59.999Z");
+  });
+
   it("calculates saving rate and reports N/A for zero income", () => {
     expect(calculateSavingRate(2_000_000, 500_000)).toBe(75);
     expect(calculateSavingRate(0, 0)).toBeNull();

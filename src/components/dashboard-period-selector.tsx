@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { CalendarDays } from "lucide-react";
 
-const periods = [["today", "Hari ini"], ["week", "7 hari terakhir"], ["month", "Bulan ini"], ["last_month", "Bulan lalu"], ["year", "Tahun ini"]];
+const periods = [["today", "Hari ini"], ["week", "7 hari terakhir"], ["month", "Siklus gajian ini"], ["last_month", "Siklus gajian lalu"], ["year", "Tahun ini"]];
 
 export function DashboardPeriodSelector({ period }: { period: string }) {
   const router = useRouter();

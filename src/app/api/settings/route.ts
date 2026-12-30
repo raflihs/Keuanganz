@@ -7,6 +7,7 @@ const settingsSchema = z.object({
   currency: z.enum(["IDR", "USD", "SGD", "AUD", "EUR"]).optional(),
   timezone: z.string().max(80).optional(),
   appearance: z.enum(["dark", "light", "system"]).optional(),
+  payday_day: z.coerce.number().int().min(1).max(31).optional(),
   transaction_recorded: z.boolean().optional(),
   budget_alerts: z.boolean().optional(),
   large_expense_alerts: z.boolean().optional(),
@@ -34,7 +35,7 @@ export async function GET() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Sesi tidak valid. Silakan masuk kembali." }, { status: 401 });
   const [{ data: profile, error: profileError }, { data: notifications, error: notificationsError }, { data: telegram, error: telegramError }] = await Promise.all([
-    supabase.from("profiles").select("full_name,currency,timezone,appearance").eq("user_id", user.id).maybeSingle(),
+    supabase.from("profiles").select("full_name,currency,timezone,appearance,payday_day").eq("user_id", user.id).maybeSingle(),
     supabase.from("notification_preferences").select("transaction_recorded,budget_alerts,large_expense_alerts,large_expense_threshold,daily_reminder,nightly_summary,bill_reminders,fund_payment_reminders,goal_reached,anomaly_alerts,daily_wisdom_enabled,daily_wisdom_time,daily_tip_enabled,daily_tip_time,daily_checkin_enabled,daily_checkin_time,weekly_reflection_enabled,weekly_reflection_time,timezone").eq("user_id", user.id).maybeSingle(),
     supabase.from("telegram_connections").select("telegram_user_id,linked_at").eq("user_id", user.id).maybeSingle(),
   ]);
@@ -52,7 +53,7 @@ export async function PATCH(request: Request) {
   const profile: Record<string, unknown> = {};
   const notifications: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(parsed.data)) {
-    if (["full_name", "currency", "timezone", "appearance"].includes(key)) profile[key] = value;
+    if (["full_name", "currency", "timezone", "appearance", "payday_day"].includes(key)) profile[key] = value;
     else if (key === "notification_timezone") notifications.timezone = value;
     else notifications[key] = value;
   }

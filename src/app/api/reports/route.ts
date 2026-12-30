@@ -28,6 +28,11 @@ export async function GET(request: Request) {
   if (!isDate(from) || !isDate(to) || !from || !to || from > to) {
     return NextResponse.json({ error: "Masukkan rentang tanggal yang valid pada kolom mulai dan akhir." }, { status: 400 });
   }
+  const { data: profile, error: profileError } = await supabase.from("profiles")
+    .select("payday_day")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (profileError) return NextResponse.json({ error: profileError.message }, { status: 500 });
   const start = new Date(`${from}T00:00:00+07:00`).toISOString();
   const end = new Date(`${to}T23:59:59.999+07:00`).toISOString();
   const { data: scheduledPayments, error: scheduleError } = await supabase.from("fund_payment_schedules")
@@ -87,7 +92,7 @@ export async function GET(request: Request) {
     if (transaction.type === "expense") totals.expense += amount;
     byDay.set(day, totals);
   }
-  const previousRange = getPeriodRange("last_month");
+  const previousRange = getPeriodRange("last_month", new Date(), Number(profile?.payday_day ?? 1));
   const { data: previousTotals, error: previousError } = await supabase.rpc("get_financial_totals", {
     p_start: previousRange.start,
     p_end: previousRange.end,

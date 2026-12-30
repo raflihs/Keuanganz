@@ -7,7 +7,7 @@ import { SystemActivityLogs } from "@/components/system-activity-logs";
 import { Bell, Save } from "lucide-react";
 
 type FormData = {
-  profile: { full_name: string; currency: string; timezone: string; appearance: string };
+  profile: { full_name: string; currency: string; timezone: string; appearance: string; payday_day: number };
   notifications: Record<string, boolean | number | string>;
 };
 const toggles = [
@@ -46,7 +46,7 @@ export function SettingsManager() {
     fetch("/api/settings").then(async (response) => {
       const value = await response.json();
       if (!response.ok) throw new Error(value.error ?? "Pengaturan tidak dapat dimuat.");
-      const profile = value.profile ?? { full_name: "", currency: "IDR", timezone: "Asia/Jakarta", appearance: "dark" };
+      const profile = { full_name: "", currency: "IDR", timezone: "Asia/Jakarta", appearance: "dark", payday_day: 1, ...value.profile };
       document.documentElement.dataset.theme = profile.appearance === "system" ? "dark" : profile.appearance;
       setData({ profile, notifications: {
         large_expense_threshold: 1000000,
@@ -89,6 +89,7 @@ export function SettingsManager() {
         <label className="text-sm text-slate-300">Nama lengkap<input value={data.profile.full_name} onChange={(event) => setData({ ...data, profile: { ...data.profile, full_name: event.target.value } })} className={input}/></label>
         <label className="text-sm text-slate-300">Mata uang<select value={data.profile.currency} onChange={(event) => setData({ ...data, profile: { ...data.profile, currency: event.target.value } })} className={input}><option value="IDR">Rupiah Indonesia (IDR)</option><option value="USD">Dolar AS (USD)</option><option value="SGD">Dolar Singapura (SGD)</option><option value="AUD">Dolar Australia (AUD)</option><option value="EUR">Euro (EUR)</option></select></label>
         <label className="text-sm text-slate-300">Zona waktu<select value={data.profile.timezone} onChange={(event) => setData({ ...data, profile: { ...data.profile, timezone: event.target.value } })} className={input}><option value="Asia/Jakarta">Asia/Jakarta (WIB)</option><option value="Asia/Makassar">Asia/Makassar (WITA)</option><option value="Asia/Jayapura">Asia/Jayapura (WIT)</option><option value="UTC">UTC</option></select></label>
+        <label className="text-sm text-slate-300">Tanggal gajian<input type="number" min="1" max="31" step="1" required value={data.profile.payday_day} onChange={(event) => setData({ ...data, profile: { ...data.profile, payday_day: Number(event.target.value) } })} className={input}/><span className="mt-1 block text-xs text-slate-500">Ringkasan bulan berjalan dihitung sejak tanggal gajian sampai sehari sebelum gajian berikutnya. Jika tanggal tidak ada dalam suatu bulan, digunakan hari terakhir bulan tersebut.</span></label>
         <label className="text-sm text-slate-300">Tampilan<select value={data.profile.appearance} onChange={(event) => updateAppearance(event.target.value)} className={input}><option value="dark">Gelap</option><option value="light">Terang</option><option value="system">Sistem (menggunakan mode gelap)</option></select></label>
       </div></section>
       <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"><h2 className="flex items-center gap-2 font-medium"><Bell size={16} className="text-emerald-300"/> Preferensi notifikasi</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{toggles.map(([key, label]) => <label key={key} className="flex items-center justify-between gap-4 rounded-lg border border-white/[0.05] px-3.5 py-3 text-sm text-slate-300"><span>{label}</span><input type="checkbox" checked={Boolean(data.notifications[key])} onChange={(event) => setData({ ...data, notifications: { ...data.notifications, [key]: event.target.checked } })} className="size-4 accent-emerald-400"/></label>)}
