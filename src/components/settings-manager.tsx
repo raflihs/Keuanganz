@@ -46,9 +46,15 @@ export function SettingsManager() {
     fetch("/api/settings").then(async (response) => {
       const value = await response.json();
       if (!response.ok) throw new Error(value.error ?? "Pengaturan tidak dapat dimuat.");
-      const profile = { full_name: "", currency: "IDR", timezone: "Asia/Jakarta", appearance: "dark", payday_day: 1, ...value.profile };
+      const profile = {
+        full_name: value.profile?.full_name ?? "",
+        currency: value.profile?.currency ?? "IDR",
+        timezone: value.profile?.timezone ?? "Asia/Jakarta",
+        appearance: value.profile?.appearance ?? "dark",
+        payday_day: Number(value.profile?.payday_day ?? 1),
+      };
       document.documentElement.dataset.theme = profile.appearance === "system" ? "dark" : profile.appearance;
-      setData({ profile, notifications: {
+      const notifications = {
         large_expense_threshold: 1000000,
         daily_wisdom_enabled: true,
         daily_wisdom_time: "07:00",
@@ -60,6 +66,12 @@ export function SettingsManager() {
         weekly_reflection_time: "19:00",
         timezone: "Asia/Jakarta",
         ...(value.notifications ?? {}),
+      } as Record<string, boolean | number | string>;
+      for (const [key, , defaultTime] of scheduleTimes) {
+        notifications[key] = String(notifications[key] ?? defaultTime).slice(0, 5);
+      }
+      setData({ profile, notifications: {
+        ...notifications,
       } });
     }).catch((reason) => setError(reason instanceof Error ? reason.message : "Pengaturan tidak dapat dimuat."));
   }, []);
